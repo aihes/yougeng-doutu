@@ -609,4 +609,6 @@ test('frontend/index.html wires stats.aihes.dev tracker for meme.aihes.dev', () 
   const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
   assert.ok(html.includes('https://stats.aihes.dev/t.js'));
   assert.ok(html.includes('data-site="meme.aihes.dev"'));
+  const headers = fs.readFileSync(path.join(__dirname, '../frontend/public/_headers'), 'utf8');
+  assert.ok(headers.includes('https://stats.aihes.dev'));
 });
