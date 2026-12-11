@@ -7,6 +7,8 @@ import {
   searchJustMeme,
   searchKlipy,
   searchGiphy,
+  fetchKlipyTrending,
+  fetchMemeApiTrending,
   expandQueryWithAI,
 } from './providers.js';
 
@@ -16,6 +18,8 @@ export {
   searchJustMeme,
   searchKlipy,
   searchGiphy,
+  fetchKlipyTrending,
+  fetchMemeApiTrending,
   expandQueryWithAI,
 };
 
@@ -23,7 +27,7 @@ const IMAGE_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 const MOODS = ['smug', 'tired', 'angry', 'happy', 'shocked', 'sad'];
 const PAGE_SIZE = 24;
 const MAX_IMAGE_BYTES = 5_000_000;
-const VALID_SOURCES = new Set(['all', 'cn', 'gif', 'global']);
+const VALID_SOURCES = new Set(['all', 'cn', 'gif', 'klipy', 'global']);
 
 const REPO_SOURCES = {
   0: {
@@ -77,9 +81,137 @@ function formatCatalogItem(entry) {
     url: `/api/resource?id=${entry.id}`,
     sourceName: repo.name,
     sourceType: 'cn',
+    provider: entry.s === 1 ? 'emoticon' : 'chinesebqb',
     animated: entry.animated,
     originUrl,
     source: originUrl,
+  };
+}
+
+// Curated diverse pool of popular Chinese chat reactions for instant /api/trending discovery
+const TRENDING_THEMES = [
+  '熊猫头',
+  '猫',
+  '滑稽',
+  '打工',
+  '摸鱼',
+  '开心',
+  '无语',
+  '假笑',
+  '吃瓜',
+  '收到',
+  '委屈',
+  '震惊',
+  '问号',
+  '暴富',
+  '下班',
+  '沙雕',
+];
+
+let CURATED_TRENDING_CN = null;
+function getCuratedTrendingCnPool() {
+  if (CURATED_TRENDING_CN) return CURATED_TRENDING_CN;
+  const seenId = new Set();
+  const seenPack = new Map();
+  const pool = [];
+  for (const theme of TRENDING_THEMES) {
+    let addedForTheme = 0;
+    for (let i = 0; i < CATALOG_INDEX.length && addedForTheme < 10; i++) {
+      const entry = CATALOG_INDEX[i];
+      if (seenId.has(entry.id)) continue;
+      if (!entry.nl.includes(theme)) continue;
+      const pCount = seenPack.get(entry.pack) || 0;
+      if (pCount >= 2) continue;
+      // Prefer entries with concise readable titles
+      if (!entry.n || entry.n.length > 26) continue;
+      seenId.add(entry.id);
+      seenPack.set(entry.pack, pCount + 1);
+      pool.push(entry);
+      addedForTheme++;
+    }
+  }
+  CURATED_TRENDING_CN = pool;
+  return pool;
+}
+
+function seededShuffle(list, seed) {
+  const arr = [...list];
+  let s = (Number(seed) >>> 0) || 1;
+  const nextRand = () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function rotateArray(list, shift) {
+  if (!list.length) return [];
+  const k = ((Number(shift) || 0) % list.length + list.length) % list.length;
+  return [...list.slice(k), ...list.slice(0, k)];
+}
+
+export async function getTrendingMemes(env, options = {}, ctx) {
+  const rawSeed = Number(options.seed);
+  const seed = Number.isFinite(rawSeed) ? Math.abs(Math.floor(rawSeed)) % 100000 : Math.floor(Date.now() / 3600000);
+  const enableExternal = options.enableExternal !== false;
+
+  const cnPool = getCuratedTrendingCnPool();
+  const cnItems = seededShuffle(cnPool, seed + 17)
+    .slice(0, 12)
+    .map((entry) => formatCatalogItem(entry));
+
+  let klipyItems = [];
+  let redditItems = [];
+
+  if (enableExternal) {
+    const [klRes, rdRes] = await Promise.allSettled([
+      fetchKlipyTrending(env, ctx),
+      fetchMemeApiTrending(ctx),
+    ]);
+    if (klRes.status === 'fulfilled' && Array.isArray(klRes.value)) {
+      klipyItems = rotateArray(klRes.value, seed * 3).slice(0, 5);
+    }
+    if (rdRes.status === 'fulfilled' && Array.isArray(rdRes.value)) {
+      redditItems = rotateArray(rdRes.value, seed * 2).slice(0, 3);
+    }
+  }
+
+  // Interleave CN, KLIPY trending GIFs, and Reddit memes for an instantly rich homepage wall
+  const items = [];
+  const seen = new Set();
+  const pushUnique = (item) => {
+    if (!item?.url || seen.has(item.url)) return;
+    seen.add(item.url);
+    items.push(item);
+  };
+
+  let ci = 0;
+  let ki = 0;
+  let ri = 0;
+  // Lead with 2 CN memes + 1 KLIPY GIF + 1 CN meme for immediate delight
+  for (let k = 0; k < 2 && ci < cnItems.length; k++) pushUnique(cnItems[ci++]);
+  while (ci < cnItems.length || ki < klipyItems.length || ri < redditItems.length) {
+    if (ki < klipyItems.length) pushUnique(klipyItems[ki++]);
+    for (let k = 0; k < 2 && ci < cnItems.length; k++) pushUnique(cnItems[ci++]);
+    if (ri < redditItems.length) pushUnique(redditItems[ri++]);
+    if (ci < cnItems.length) pushUnique(cnItems[ci++]);
+  }
+
+  return {
+    items: items.slice(0, 20),
+    seed,
+    sources: {
+      cn: cnItems.length,
+      klipy: klipyItems.length,
+      reddit: redditItems.length,
+    },
+    catalogCount: CATALOG_INDEX.length,
   };
 }
 
@@ -161,7 +293,6 @@ function scoreCatalogEntries(rawQuery, extraZhTerms = [], extraEnTerms = []) {
     // Reward specific descriptive titles over huge generic package titles
     const freq = TITLE_FREQ.get(nl) || 1;
     const specificityBonus = freq <= 3 ? 8 : freq <= 12 ? 3 : freq > 40 ? -3 : 0;
-    // Slight tie-breaker for animated GIFs when scores are close
     const score = rawScore + specificityBonus;
     matched.push({ entry, score, literalScore });
   }
@@ -205,31 +336,41 @@ export function searchCatalog(query, offset = 0, extraTerms = {}) {
   };
 }
 
-function blendResults(cnItems, globalItems, rawQuery) {
-  if (!globalItems.length) return cnItems;
-  if (!cnItems.length) return globalItems;
+function dedupeByUrl(items) {
+  const seen = new Set();
+  const out = [];
+  for (const item of items) {
+    if (!item?.url || seen.has(item.url)) continue;
+    seen.add(item.url);
+    out.push(item);
+  }
+  return out;
+}
 
+function blendMultiSourceResults(cnItems, animatedExternalItems, globalTemplateItems, rawQuery) {
   const isMostlyAscii = !/[\u4e00-\u9fff]/.test(rawQuery);
+  const out = [];
+  let ci = 0;
+  let ai = 0;
+  let gi = 0;
+
   if (isMostlyAscii) {
-    // English/ASCII queries prioritize global memes first, interspersed with Chinese hits
-    const out = [];
-    let gi = 0;
-    let ci = 0;
-    while (gi < globalItems.length || ci < cnItems.length) {
-      for (let k = 0; k < 3 && gi < globalItems.length; k++) out.push(globalItems[gi++]);
+    while (ai < animatedExternalItems.length || gi < globalTemplateItems.length || ci < cnItems.length) {
+      for (let k = 0; k < 2 && ai < animatedExternalItems.length; k++) out.push(animatedExternalItems[ai++]);
+      for (let k = 0; k < 2 && gi < globalTemplateItems.length; k++) out.push(globalTemplateItems[gi++]);
       if (ci < cnItems.length) out.push(cnItems[ci++]);
     }
     return out;
   }
 
-  // Chinese queries: lead with top 4 Chinese hits, then interleave 3 CN : 1 Global for rich page-1 variety
-  const out = [];
-  let ci = 0;
-  let gi = 0;
-  for (let k = 0; k < 4 && ci < cnItems.length; k++) out.push(cnItems[ci++]);
-  while (ci < cnItems.length || gi < globalItems.length) {
-    if (gi < globalItems.length) out.push(globalItems[gi++]);
-    for (let k = 0; k < 3 && ci < cnItems.length; k++) out.push(cnItems[ci++]);
+  // Chinese queries: lead with top 3 CN memes, then cycle [KLIPY/GIF, CN, CN, Global, ...]
+  // so Page 1 always showcases Chinese memes + KLIPY GIFs/Stickers + Global Memes together.
+  for (let k = 0; k < 3 && ci < cnItems.length; k++) out.push(cnItems[ci++]);
+  while (ci < cnItems.length || ai < animatedExternalItems.length || gi < globalTemplateItems.length) {
+    if (ai < animatedExternalItems.length) out.push(animatedExternalItems[ai++]);
+    for (let k = 0; k < 2 && ci < cnItems.length; k++) out.push(cnItems[ci++]);
+    if (gi < globalTemplateItems.length) out.push(globalTemplateItems[gi++]);
+    if (ci < cnItems.length) out.push(cnItems[ci++]);
   }
   return out;
 }
@@ -244,7 +385,7 @@ export async function searchMemes(env, rawQuery, options = {}, ctx) {
       items: [],
       total: 0,
       hasMore: false,
-      counts: { all: 0, cn: 0, gif: 0, global: 0 },
+      counts: { all: 0, cn: 0, gif: 0, klipy: 0, global: 0 },
       expandedTerms: { zh: [], en: [] },
       catalogCount: CATALOG_INDEX.length,
       aiExpanded: false,
@@ -278,14 +419,14 @@ export async function searchMemes(env, rawQuery, options = {}, ctx) {
       : initialPass;
   const cnItems = finalCatalogPass.scored.map(({ entry }) => formatCatalogItem(entry));
 
-  // Query live external zero-storage APIs in parallel
+  // Query live external zero-storage APIs in parallel (minimal 1 primary EN keyword for KLIPY to protect quota)
   const primaryEnQuery = mergedEn[0] || (/^[a-z0-9\s-]+$/i.test(q) ? q : '');
   const externalEnabled = options.enableExternal !== false;
 
   let memegenItems = [];
   let justMemeItems = [];
-  let klipyItems = [];
-  let giphyItems = [];
+  let klipyRaw = [];
+  let giphyRaw = [];
 
   if (externalEnabled) {
     const [mgRes, jmRes, klRes, gpRes] = await Promise.allSettled([
@@ -296,32 +437,29 @@ export async function searchMemes(env, rawQuery, options = {}, ctx) {
     ]);
     if (mgRes.status === 'fulfilled') memegenItems = mgRes.value;
     if (jmRes.status === 'fulfilled') justMemeItems = jmRes.value;
-    if (klRes.status === 'fulfilled') klipyItems = klRes.value;
-    if (gpRes.status === 'fulfilled') giphyItems = gpRes.value;
+    if (klRes.status === 'fulfilled') klipyRaw = klRes.value;
+    if (gpRes.status === 'fulfilled') giphyRaw = gpRes.value;
   }
 
-  // Deduplicate global results by proxy URL (justmeme.wtf can occasionally overlap Memegen)
-  const seenGlobal = new Set();
-  const globalItems = [];
-  for (const item of [...klipyItems, ...giphyItems, ...justMemeItems, ...memegenItems]) {
-    if (!item?.url || seenGlobal.has(item.url)) continue;
-    seenGlobal.add(item.url);
-    globalItems.push(item);
-  }
+  const klipyItems = dedupeByUrl(klipyRaw);
+  const animatedExternal = dedupeByUrl([...klipyItems, ...giphyRaw]);
+  const globalItems = dedupeByUrl([...justMemeItems, ...memegenItems]);
 
-  const allItems = blendResults(cnItems, globalItems, q);
+  const allItems = blendMultiSourceResults(cnItems, animatedExternal, globalItems, q);
   const gifItems = allItems.filter((item) => item.animated);
 
   const counts = {
     all: allItems.length,
     cn: cnItems.length,
     gif: gifItems.length,
+    klipy: klipyItems.length,
     global: globalItems.length,
   };
 
   let activeList = allItems;
   if (source === 'cn') activeList = cnItems;
   else if (source === 'gif') activeList = gifItems;
+  else if (source === 'klipy') activeList = klipyItems;
   else if (source === 'global') activeList = globalItems;
 
   const page = activeList.slice(offset, offset + PAGE_SIZE);
@@ -614,10 +752,18 @@ export default {
           justmeme: 2305,
           klipy: Boolean(env?.KLIPY_API_KEY),
           giphy: Boolean(env?.GIPHY_API_KEY),
+          emojiKitchen: true,
+          trending: true,
         },
         textModel: TEXT_MODEL,
         imageModel: IMAGE_MODEL,
       });
+    }
+
+    if (request.method === 'GET' && path === '/api/trending') {
+      const seedParam = url.searchParams.get('seed');
+      const seed = seedParam !== null && seedParam !== '' ? Number(seedParam) : undefined;
+      return json(await getTrendingMemes(env, { seed }, ctx));
     }
 
     if (request.method === 'GET' && path === '/api/search') {

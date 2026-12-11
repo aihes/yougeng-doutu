@@ -1,20 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import worker, {
   searchCatalog,
   searchMemes,
+  getTrendingMemes,
   fallbackCaptions,
   validateProxyUrl,
   searchMemegen,
   searchJustMeme,
   searchKlipy,
   searchGiphy,
+  fetchKlipyTrending,
+  fetchMemeApiTrending,
   expandQueryWithAI,
 } from '../worker/index.js';
-import { _resetProviderCaches } from '../worker/providers.js';
+import {
+  _resetProviderCaches,
+  KLIPY_CACHE_TTL_SECONDS,
+  MEME_API_CACHE_TTL_SECONDS,
+} from '../worker/providers.js';
 
-const postRequest = (path, data, headers = {}) =>
-  new Request(`https://example.test${path}`, {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const postRequest = (p, data, headers = {}) =>
+  new Request(`https://example.test${p}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(data),
@@ -49,12 +60,10 @@ test('multi-source catalog search matches ChineseBQB & Emoticon, paginates, and 
   assert(panda.total > 0);
   assert(panda.items[0].originUrl.startsWith('https://github.com/zhaoolee/ChineseBQB/'));
 
-  // Emoticon source (s: 1)
   const emoticonHit = searchCatalog('七濑胡桃');
   assert(emoticonHit.total > 50);
   assert(emoticonHit.items.some((x) => x.sourceName === 'Emoticon' && x.originUrl.includes('JackEasons/emoticon')));
 
-  // Colloquial queries via 40+ built-in synonym groups (without AI)
   for (const q of ['老板画饼', '周一下午不想干活', '收到', '无语', 'CPU烧了']) {
     const res = searchCatalog(q);
     assert(res.total >= 20, `expected >= 20 catalog hits for ${q}, got ${res.total}`);
@@ -115,26 +124,42 @@ test('Memegen and justmeme.wtf adapters parse templates, decode entities, and ro
   });
 });
 
-test('KLIPY and GIPHY adapters gracefully skip without keys and work when keys are provided', async () => {
+test('KLIPY fetches GIFs + Stickers with 2h cache TTL, and GIPHY works when keys are provided', async () => {
+  assert.equal(KLIPY_CACHE_TTL_SECONDS, 7200);
+  assert.equal(MEME_API_CACHE_TTL_SECONDS, 1800);
   assert.deepEqual(await searchKlipy({}, 'tired'), []);
   assert.deepEqual(await searchGiphy({}, 'tired'), []);
 
   await withMockFetch(async (url) => {
     const u = String(url);
-    if (u.includes('api.klipy.com')) {
+    if (u.includes('api.klipy.com') && u.includes('/gifs/search')) {
       return Response.json({
         data: {
           data: [
             {
               id: 'k1',
+              slug: 'tired-cat-1',
               title: 'Tired Cat',
               file: { sm: { gif: { url: 'https://static.klipy.com/ii/abc123/tired.gif' } } },
-              url: 'https://klipy.com/gifs/tired-cat',
             },
             {
               id: 'k2',
               title: 'Bad Host',
               file: { sm: { gif: { url: 'https://evil.example/a.gif' } } },
+            },
+          ],
+        },
+      });
+    }
+    if (u.includes('api.klipy.com') && u.includes('/stickers/search')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 's1',
+              slug: 'boss-sticker-2',
+              title: 'Boss Sticker',
+              file: { sm: { webp: { url: 'https://static.klipy.com/ii/st1/boss.webp' } } },
             },
           ],
         },
@@ -155,10 +180,14 @@ test('KLIPY and GIPHY adapters gracefully skip without keys and work when keys a
     throw new Error(`unexpected fetch ${u}`);
   }, async () => {
     const klipy = await searchKlipy({ KLIPY_API_KEY: 'test-klipy-key' }, 'tired');
-    assert.equal(klipy.length, 1);
-    assert.equal(klipy[0].sourceName, 'KLIPY');
+    assert.equal(klipy.length, 2);
+    assert.equal(klipy[0].sourceName, 'KLIPY 动图');
+    assert.equal(klipy[0].sourceType, 'klipy');
     assert.equal(klipy[0].animated, true);
     assert(klipy[0].url.startsWith('/api/proxy?url='));
+    assert.equal(klipy[1].sourceName, 'KLIPY 贴纸');
+    assert.equal(klipy[1].mediaKind, 'sticker');
+    assert(klipy[1].url.startsWith('/api/proxy?url='));
 
     const giphy = await searchGiphy({ GIPHY_API_KEY: 'test-giphy-key' }, 'tired');
     assert.equal(giphy.length, 1);
@@ -166,6 +195,27 @@ test('KLIPY and GIPHY adapters gracefully skip without keys and work when keys a
     assert.equal(giphy[0].animated, true);
     assert(giphy[0].url.startsWith('/api/proxy?url='));
   });
+});
+
+test('Emoji Kitchen dataset is compact (<120KB), verified, and all presets pass strict gstatic proxy allowlist', () => {
+  const ekPath = path.resolve(__dirname, '../frontend/src/emoji-kitchen.json');
+  const raw = fs.readFileSync(ekPath, 'utf8');
+  assert(Buffer.byteLength(raw, 'utf8') < 120 * 1024, 'emoji-kitchen.json must be < 120 KB');
+
+  const ek = JSON.parse(raw);
+  assert.equal(ek.baseUrl, 'https://www.gstatic.com/android/keyboard/emojikitchen/');
+  assert(ek.emojis.length >= 30);
+  assert(ek.totalCombos >= 500);
+  assert.equal(Object.keys(ek.combos).length, ek.totalCombos);
+  assert(ek.presets.length >= 12);
+
+  for (const preset of ek.presets) {
+    const k = preset.left <= preset.right ? `${preset.left}:${preset.right}` : `${preset.right}:${preset.left}`;
+    const suffix = ek.combos[k];
+    assert(suffix, `Preset ${preset.title} must exist in combos`);
+    const fullUrl = `${ek.baseUrl}${suffix}`;
+    assert.equal(validateProxyUrl(fullUrl), fullUrl, `Preset URL must pass allowlist: ${fullUrl}`);
+  }
 });
 
 test('AI bilingual query expansion works and gracefully degrades on failure', async () => {
@@ -195,7 +245,7 @@ test('AI bilingual query expansion works and gracefully degrades on failure', as
   assert.deepEqual(degraded.en, []);
 });
 
-test('/api/search supports source filters (all/cn/gif/global), pagination, counts, and expandedTerms', async () => {
+test('/api/search supports source filters (all/cn/gif/klipy/global), pagination, counts, and blends all 3 sources on page 1', async () => {
   await withMockFetch(async (url) => {
     const u = String(url);
     if (u.startsWith('https://api.memegen.link/templates')) {
@@ -204,7 +254,7 @@ test('/api/search supports source filters (all/cn/gif/global), pagination, count
           id: 'fine',
           name: 'This is Fine',
           blank: 'https://api.memegen.link/images/fine.png',
-          keywords: ['fire', 'work', 'tired'],
+          keywords: ['fire', 'work', 'tired', 'boss'],
           source: 'https://memegen.link',
         },
       ]);
@@ -221,28 +271,81 @@ test('/api/search supports source filters (all/cn/gif/global), pagination, count
         ],
       });
     }
+    if (u.includes('api.klipy.com') && u.includes('/gifs/search')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 'kl-boss-1',
+              slug: 'boss-gif',
+              title: 'Boss GIF',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/boss/boss.gif' } } },
+            },
+          ],
+        },
+      });
+    }
+    if (u.includes('api.klipy.com') && u.includes('/stickers/search')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 'kl-boss-2',
+              slug: 'boss-sticker',
+              title: 'Boss Sticker',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/boss/sticker.gif' } } },
+            },
+          ],
+        },
+      });
+    }
     return new Response('not found', { status: 404 });
   }, async () => {
+    const envWithKlipy = { KLIPY_API_KEY: 'test-klipy' };
     const allRes = await (
-      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=all'), {})
+      await worker.fetch(
+        new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=all'),
+        envWithKlipy
+      )
     ).json();
     assert(allRes.total > 24);
     assert.equal(allRes.hasMore, true);
     assert(allRes.counts.cn > 0);
     assert(allRes.counts.gif > 0);
+    assert.equal(allRes.counts.klipy, 2);
     assert(allRes.counts.global >= 1);
-    assert.equal(allRes.counts.all, allRes.counts.cn + allRes.counts.global);
+    assert.equal(allRes.counts.all, allRes.counts.cn + allRes.counts.klipy + allRes.counts.global);
     assert(allRes.expandedTerms.zh.length > 0);
     assert(allRes.expandedTerms.en.length > 0);
 
+    // Page 1 must contain all three: CN + KLIPY + Global
+    assert(allRes.items.some((x) => x.sourceType === 'cn'));
+    assert(allRes.items.some((x) => x.sourceType === 'klipy'));
+    assert(allRes.items.some((x) => x.sourceType === 'global'));
+
+    const klipyRes = await (
+      await worker.fetch(
+        new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=klipy'),
+        envWithKlipy
+      )
+    ).json();
+    assert.equal(klipyRes.items.length, 2);
+    assert(klipyRes.items.every((x) => x.sourceType === 'klipy'));
+
     const gifRes = await (
-      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=gif'), {})
+      await worker.fetch(
+        new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=gif'),
+        envWithKlipy
+      )
     ).json();
     assert(gifRes.items.length > 0);
     assert(gifRes.items.every((x) => x.animated === true));
 
     const globalRes = await (
-      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=global'), {})
+      await worker.fetch(
+        new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=global'),
+        envWithKlipy
+      )
     ).json();
     assert(globalRes.items.length >= 1);
     assert(globalRes.items.every((x) => x.sourceType === 'global'));
@@ -253,7 +356,97 @@ test('/api/search supports source filters (all/cn/gif/global), pagination, count
   });
 });
 
-test('strict SSRF allowlist blocks unsafe proxy URLs, redirects, bad MIME, and oversize images', async () => {
+test('/api/trending aggregates CN + KLIPY + safe Reddit memes, filters NSFW/spoilers, supports seed shuffle, and degrades gracefully', async () => {
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.includes('api.klipy.com') && u.includes('/gifs/trending')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 'tr1',
+              slug: 'happy-cat',
+              title: 'Happy Cat',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/tr/cat.gif' } } },
+            },
+          ],
+        },
+      });
+    }
+    if (u.startsWith('https://meme-api.com/gimme/12')) {
+      return Response.json({
+        memes: [
+          {
+            postLink: 'https://redd.it/safe1',
+            subreddit: 'memes',
+            title: 'Monday Mood',
+            url: 'https://i.redd.it/safe1234.jpg',
+            nsfw: false,
+            spoiler: false,
+          },
+          {
+            postLink: 'https://redd.it/nsfw1',
+            subreddit: 'memes',
+            title: 'Blocked NSFW',
+            url: 'https://i.redd.it/nsfw999.jpg',
+            nsfw: true,
+            spoiler: false,
+          },
+          {
+            postLink: 'https://redd.it/spoiler1',
+            subreddit: 'memes',
+            title: 'Blocked Spoiler',
+            url: 'https://i.imgur.com/spoil123.png',
+            nsfw: false,
+            spoiler: true,
+          },
+        ],
+      });
+    }
+    if (u.startsWith('https://i.redd.it/')) {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          'Content-Type': 'image/jpeg',
+          'Content-Length': u.includes('huge') ? '6000000' : '120000',
+        },
+      });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }, async () => {
+    const res1 = await (
+      await worker.fetch(new Request('https://example.test/api/trending?seed=1'), { KLIPY_API_KEY: 'test-klipy' })
+    ).json();
+    const res2 = await (
+      await worker.fetch(new Request('https://example.test/api/trending?seed=2'), { KLIPY_API_KEY: 'test-klipy' })
+    ).json();
+
+    assert(res1.items.length >= 10);
+    assert.equal(res1.sources.klipy, 1);
+    assert.equal(res1.sources.reddit, 1);
+    assert(res1.items.every((x) => !x.title.includes('Blocked')));
+    assert.notEqual(res1.items[0].id, res2.items[0].id);
+
+    // Direct helper checks
+    const redditDirect = await fetchMemeApiTrending();
+    assert.equal(redditDirect.length, 1);
+    const klipyDirect = await fetchKlipyTrending({ KLIPY_API_KEY: 'test-klipy' });
+    assert.equal(klipyDirect.length, 1);
+  });
+
+  // Graceful degradation when all external APIs fail
+  await withMockFetch(async () => {
+    throw new Error('network down');
+  }, async () => {
+    const fallback = await getTrendingMemes({ KLIPY_API_KEY: 'test-klipy' }, { seed: 5 });
+    assert(fallback.items.length >= 10);
+    assert.equal(fallback.sources.klipy, 0);
+    assert.equal(fallback.sources.reddit, 0);
+    assert(fallback.sources.cn >= 10);
+  });
+});
+
+test('strict SSRF allowlist blocks unsafe proxy URLs (including non-emojikitchen gstatic & bad reddit/imgur paths), redirects, bad MIME, and oversize images', async () => {
   const blocked = [
     '',
     'http://i.imgflip.com/4/5urg88.jpg',
@@ -268,6 +461,14 @@ test('strict SSRF allowlist blocks unsafe proxy URLs, redirects, bad MIME, and o
     'https://api.memegen.link/templates',
     'https://user:pass@i.imgflip.com/4/5urg88.jpg',
     'https://i.imgflip.com:8443/4/5urg88.jpg',
+    // gstatic strict prefix enforcement
+    'https://www.gstatic.com/images/branding/googlelogo.png',
+    'https://www.gstatic.com/android/keyboard/emojikitchen/../secret.png',
+    'https://www.gstatic.com/android/keyboard/emojikitchen/20201001/u1f921/u1f921_u1f4bb.png?foo=bar',
+    // reddit & imgur strict path enforcement
+    'https://i.redd.it/sub/folder/bad.jpg',
+    'https://i.imgur.com/page.html',
+    'https://i.redd.it/abc123.jpg?evil=1',
   ];
   for (const bad of blocked) {
     assert.equal(validateProxyUrl(bad), null, `should block ${bad}`);
@@ -279,6 +480,9 @@ test('strict SSRF allowlist blocks unsafe proxy URLs, redirects, bad MIME, and o
   assert(validateProxyUrl('https://i.imgflip.com/4/5urg88.jpg'));
   assert(validateProxyUrl('https://api.memegen.link/images/3hd.jpg'));
   assert(validateProxyUrl('https://static.klipy.com/ii/abc/cat.gif'));
+  assert(validateProxyUrl('https://www.gstatic.com/android/keyboard/emojikitchen/20201001/u1f921/u1f921_u1f4bb.png'));
+  assert(validateProxyUrl('https://i.redd.it/abc12345.jpg'));
+  assert(validateProxyUrl('https://i.imgur.com/xyz9876.gif'));
   assert(validateProxyUrl('https://media0.giphy.com/media/abc/200w.gif?cid=123'));
 
   // Resource and template path traversal checks
@@ -355,6 +559,8 @@ test('/api/health reports multi-source status and optional key flags without lea
   assert(res.catalogCount > 10000);
   assert.equal(res.sources.klipy, false);
   assert.equal(res.sources.giphy, false);
+  assert.equal(res.sources.emojiKitchen, true);
+  assert.equal(res.sources.trending, true);
   assert(res.sources.chineseBQB > 5000);
   assert(res.sources.emoticon > 4000);
 });

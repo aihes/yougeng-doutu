@@ -1,6 +1,8 @@
 import { MEMEGEN_ZH_HINTS } from './synonyms.js';
 
 export const TEXT_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+export const KLIPY_CACHE_TTL_SECONDS = 7200; // 2 hours to protect free quota (100 req/hr)
+export const MEME_API_CACHE_TTL_SECONDS = 1800; // 30 minutes
 
 const FALLBACK_MEMEGEN = [
   { id: 'fine', name: 'This is Fine', blank: 'https://api.memegen.link/images/fine.png', keywords: ['fire', 'dog', 'calm', 'chaos', 'overtime'], source: 'https://memegen.link' },
@@ -26,6 +28,16 @@ const PROXY_HOST_RULES = [
   {
     hosts: new Set(['static.klipy.com', 'media.klipy.com']),
     pathRe: /^\/[a-zA-Z0-9/_-]{1,200}\.(?:gif|webp|png|jpg|jpeg)$/i,
+    allowQuery: false,
+  },
+  {
+    hosts: new Set(['www.gstatic.com']),
+    pathRe: /^\/android\/keyboard\/emojikitchen\/\d{8}\/u[0-9a-f-]+\/u[0-9a-f-]+_u[0-9a-f-]+\.png$/i,
+    allowQuery: false,
+  },
+  {
+    hosts: new Set(['i.redd.it', 'i.imgur.com']),
+    pathRe: /^\/[a-zA-Z0-9_-]{3,80}\.(?:jpg|jpeg|png|gif|webp)$/i,
     allowQuery: false,
   },
   {
@@ -224,6 +236,7 @@ export async function searchMemegen(rawQuery, expanded = { zh: [], en: [] }, ctx
           url: proxyUrl,
           sourceName: 'Memegen',
           sourceType: 'global',
+          provider: 'memegen',
           animated: /\.gif$/i.test(t.blank),
           originUrl: t.source || 'https://memegen.link',
           source: t.source || 'https://memegen.link',
@@ -290,6 +303,7 @@ export async function searchJustMeme(enTerms, ctx) {
         url: proxyUrl,
         sourceName: 'justmeme.wtf',
         sourceType: 'global',
+        provider: 'justmeme',
         animated: /\.gif$/i.test(entry.rawUrl),
         originUrl: 'https://justmeme.wtf',
         source: 'https://justmeme.wtf',
@@ -299,55 +313,247 @@ export async function searchJustMeme(enTerms, ctx) {
   return items.slice(0, 48);
 }
 
+function pickKlipyAsset(fileObj, mediaKind) {
+  if (!fileObj || typeof fileObj !== 'object') return '';
+  const maxSafeBytes = 4_500_000;
+  const order =
+    mediaKind === 'sticker'
+      ? [
+          fileObj?.sm?.gif,
+          fileObj?.md?.gif,
+          fileObj?.sm?.webp,
+          fileObj?.md?.webp,
+          fileObj?.sm?.png,
+          fileObj?.md?.png,
+        ]
+      : [
+          fileObj?.sm?.gif,
+          fileObj?.xs?.gif,
+          fileObj?.md?.gif,
+          fileObj?.sm?.webp,
+          fileObj?.md?.webp,
+          fileObj?.hd?.gif,
+        ];
+  for (const item of order) {
+    if (!item?.url) continue;
+    const size = Number(item.size || 0);
+    if (size && size > maxSafeBytes) continue;
+    return item.url;
+  }
+  return order.find((x) => x?.url)?.url || '';
+}
+
+function normalizeKlipyRows(rows, fallbackTitle, mediaKind = 'gif') {
+  if (!Array.isArray(rows)) return [];
+  const isSticker = mediaKind === 'sticker';
+  return rows
+    .map((row) => {
+      const candidate = pickKlipyAsset(row?.file, mediaKind) || row?.gif_url || '';
+      const safeUrl = validateProxyUrl(candidate);
+      if (!safeUrl) return null;
+      const slug = typeof row.slug === 'string' ? row.slug : '';
+      const defaultOrigin = slug
+        ? `https://klipy.com/${isSticker ? 'stickers' : 'gifs'}/${slug}`
+        : 'https://klipy.com';
+      return {
+        id: String(row.id || slug || safeUrl),
+        title: decodeHtmlEntities(row.title || slug.replace(/-\d+$/, '').replace(/-/g, ' ') || fallbackTitle).slice(0, 64),
+        rawUrl: safeUrl,
+        mediaKind,
+        animated: /\.(?:gif|webp)$/i.test(safeUrl) || !isSticker,
+        originUrl: typeof row.url === 'string' && row.url.startsWith('https://') ? row.url : defaultOrigin,
+      };
+    })
+    .filter(Boolean);
+}
+
 export async function searchKlipy(env, q, ctx) {
   const apiKey = env?.KLIPY_API_KEY;
   const query = typeof q === 'string' ? q.trim() : '';
   if (!apiKey || !query) return [];
 
+  const norm = query.toLowerCase();
   try {
     const list = await cachedJsonFetch(
-      `https://cache.yougeng.internal/v2/klipy?q=${encodeURIComponent(query.toLowerCase())}`,
-      3600,
+      `https://cache.yougeng.internal/v3/klipy-search?q=${encodeURIComponent(norm)}`,
+      KLIPY_CACHE_TTL_SECONDS,
       async () => {
-        const endpoint = `https://api.klipy.com/api/v1/${encodeURIComponent(apiKey)}/gifs/search?q=${encodeURIComponent(query)}&per_page=20&customer_id=yougeng`;
-        const res = await fetch(endpoint, { signal: AbortSignal.timeout(3200) });
-        if (!res.ok) throw new Error(`klipy status ${res.status}`);
-        const json = await res.json();
-        const rows = json?.data?.data || json?.data || [];
-        if (!Array.isArray(rows)) return [];
-        return rows
-          .map((row) => {
-            const candidate =
-              row?.file?.sm?.gif?.url ||
-              row?.file?.md?.gif?.url ||
-              row?.file?.hd?.gif?.url ||
-              row?.file?.sm?.webp?.url ||
-              row?.gif_url ||
-              '';
-            const safeUrl = validateProxyUrl(candidate);
-            if (!safeUrl) return null;
-            return {
-              id: String(row.id || row.slug || safeUrl),
-              title: decodeHtmlEntities(row.title || row.slug || query).slice(0, 64),
-              rawUrl: safeUrl,
-              originUrl: typeof row.url === 'string' && row.url.startsWith('https://') ? row.url : 'https://klipy.com',
-            };
-          })
-          .filter(Boolean);
+        const base = `https://api.klipy.com/api/v1/${encodeURIComponent(apiKey)}`;
+        const gifsUrl = `${base}/gifs/search?q=${encodeURIComponent(query)}&per_page=18&customer_id=yougeng`;
+        const stickersUrl = `${base}/stickers/search?q=${encodeURIComponent(query)}&per_page=12&customer_id=yougeng`;
+
+        const [gifsRes, stickersRes] = await Promise.allSettled([
+          fetch(gifsUrl, { signal: AbortSignal.timeout(3500) }).then(async (res) => {
+            if (!res.ok) throw new Error(`klipy gifs status ${res.status}`);
+            const data = await res.json();
+            return normalizeKlipyRows(data?.data?.data || data?.data || [], query, 'gif');
+          }),
+          fetch(stickersUrl, { signal: AbortSignal.timeout(3500) }).then(async (res) => {
+            if (!res.ok) throw new Error(`klipy stickers status ${res.status}`);
+            const data = await res.json();
+            return normalizeKlipyRows(data?.data?.data || data?.data || [], query, 'sticker');
+          }),
+        ]);
+
+        const gifs = gifsRes.status === 'fulfilled' ? gifsRes.value : [];
+        const stickers = stickersRes.status === 'fulfilled' ? stickersRes.value : [];
+
+        // Interleave GIFs & Stickers (2 GIF : 1 Sticker) so users see both animated reactions and transparent stickers
+        const merged = [];
+        const seen = new Set();
+        let gi = 0;
+        let si = 0;
+        while (gi < gifs.length || si < stickers.length) {
+          for (let k = 0; k < 2 && gi < gifs.length; k++) {
+            const g = gifs[gi++];
+            if (!seen.has(g.rawUrl)) {
+              seen.add(g.rawUrl);
+              merged.push(g);
+            }
+          }
+          if (si < stickers.length) {
+            const s = stickers[si++];
+            if (!seen.has(s.rawUrl)) {
+              seen.add(s.rawUrl);
+              merged.push(s);
+            }
+          }
+        }
+        return merged;
       },
       ctx
     );
 
-    return (list || []).map((entry) => ({
-      id: `klipy-${entry.id}`,
-      title: entry.title,
-      url: toProxyUrl(entry.rawUrl),
-      sourceName: 'KLIPY',
-      sourceType: 'gif',
-      animated: true,
-      originUrl: entry.originUrl,
-      source: entry.originUrl,
-    })).filter((x) => Boolean(x.url));
+    return (list || [])
+      .map((entry) => {
+        const isSticker = entry.mediaKind === 'sticker';
+        return {
+          id: `klipy-${entry.mediaKind || 'gif'}-${entry.id}`,
+          title: entry.title,
+          url: toProxyUrl(entry.rawUrl),
+          sourceName: isSticker ? 'KLIPY 贴纸' : 'KLIPY 动图',
+          sourceType: 'klipy',
+          provider: 'klipy',
+          mediaKind: entry.mediaKind || 'gif',
+          animated: Boolean(entry.animated),
+          originUrl: entry.originUrl,
+          source: entry.originUrl,
+        };
+      })
+      .filter((x) => Boolean(x.url));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchKlipyTrending(env, ctx) {
+  const apiKey = env?.KLIPY_API_KEY;
+  if (!apiKey) return [];
+
+  try {
+    const list = await cachedJsonFetch(
+      'https://cache.yougeng.internal/v3/klipy-trending',
+      KLIPY_CACHE_TTL_SECONDS,
+      async () => {
+        const endpoint = `https://api.klipy.com/api/v1/${encodeURIComponent(apiKey)}/gifs/trending?per_page=12&customer_id=yougeng`;
+        const res = await fetch(endpoint, { signal: AbortSignal.timeout(3500) });
+        if (!res.ok) throw new Error(`klipy trending status ${res.status}`);
+        const data = await res.json();
+        return normalizeKlipyRows(data?.data?.data || data?.data || [], 'Trending GIF', 'gif');
+      },
+      ctx
+    );
+
+    return (list || [])
+      .map((entry) => ({
+        id: `klipy-trend-${entry.id}`,
+        title: entry.title,
+        url: toProxyUrl(entry.rawUrl),
+        sourceName: 'KLIPY 热榜',
+        sourceType: 'klipy',
+        provider: 'klipy',
+        mediaKind: 'gif',
+        animated: true,
+        originUrl: entry.originUrl,
+        source: entry.originUrl,
+      }))
+      .filter((x) => Boolean(x.url));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchMemeApiTrending(ctx) {
+  try {
+    const list = await cachedJsonFetch(
+      'https://cache.yougeng.internal/v4/meme-api-trending',
+      MEME_API_CACHE_TTL_SECONDS,
+      async () => {
+        const res = await fetch('https://meme-api.com/gimme/12', {
+          signal: AbortSignal.timeout(3500),
+        });
+        if (!res.ok) throw new Error(`meme-api status ${res.status}`);
+        const data = await res.json();
+        const rows = Array.isArray(data?.memes) ? data.memes : [];
+        const seen = new Set();
+        const candidates = rows
+          .filter((m) => m && m.nsfw === false && m.spoiler === false)
+          .map((m) => {
+            const safeUrl = validateProxyUrl(m.url);
+            if (!safeUrl || seen.has(safeUrl)) return null;
+            seen.add(safeUrl);
+            const postLink =
+              typeof m.postLink === 'string' && m.postLink.startsWith('https://')
+                ? m.postLink
+                : 'https://meme-api.com';
+            return {
+              id: String(m.postLink || safeUrl).replace(/[^a-zA-Z0-9_-]/g, '').slice(-24),
+              title: decodeHtmlEntities(m.title || m.subreddit || 'Trending Meme').slice(0, 64),
+              rawUrl: safeUrl,
+              subreddit: typeof m.subreddit === 'string' ? m.subreddit : '',
+              originUrl: postLink,
+            };
+          })
+          .filter(Boolean);
+
+        // Pre-verify candidate size via fast HEAD (cached 30m) so >5MB Reddit PNGs never 413 on client
+        const verified = await Promise.all(
+          candidates.map(async (entry) => {
+            try {
+              const head = await fetch(entry.rawUrl, {
+                method: 'HEAD',
+                signal: AbortSignal.timeout(1800),
+                redirect: 'manual',
+              });
+              if (!head.ok) return null;
+              const len = Number(head.headers.get('content-length') || 0);
+              if (len > 4_800_000) return null;
+              const ct = (head.headers.get('content-type') || '').toLowerCase();
+              if (ct && !ct.startsWith('image/')) return null;
+              return entry;
+            } catch {
+              return entry;
+            }
+          })
+        );
+        return verified.filter(Boolean);
+      },
+      ctx
+    );
+
+    return (list || [])
+      .map((entry) => ({
+        id: `reddit-${entry.id}`,
+        title: entry.title,
+        url: toProxyUrl(entry.rawUrl),
+        sourceName: entry.subreddit ? `r/${entry.subreddit}` : 'Reddit 热梗',
+        sourceType: 'global',
+        provider: 'meme-api',
+        animated: /\.gif$/i.test(entry.rawUrl),
+        originUrl: entry.originUrl,
+        source: entry.originUrl,
+      }))
+      .filter((x) => Boolean(x.url));
   } catch {
     return [];
   }
@@ -389,16 +595,19 @@ export async function searchGiphy(env, q, ctx) {
       ctx
     );
 
-    return (list || []).map((entry) => ({
-      id: `giphy-${entry.id}`,
-      title: entry.title,
-      url: toProxyUrl(entry.rawUrl),
-      sourceName: 'GIPHY',
-      sourceType: 'gif',
-      animated: true,
-      originUrl: entry.originUrl,
-      source: entry.originUrl,
-    })).filter((x) => Boolean(x.url));
+    return (list || [])
+      .map((entry) => ({
+        id: `giphy-${entry.id}`,
+        title: entry.title,
+        url: toProxyUrl(entry.rawUrl),
+        sourceName: 'GIPHY',
+        sourceType: 'gif',
+        provider: 'giphy',
+        animated: true,
+        originUrl: entry.originUrl,
+        source: entry.originUrl,
+      }))
+      .filter((x) => Boolean(x.url));
   } catch {
     return [];
   }

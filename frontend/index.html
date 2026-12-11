@@ -1,71 +1,370 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
-  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <meta name="theme-color" content="#d1fb68"/>
-  <meta name="description" content="有梗：输入一句话，AI 帮你出梗，原创表情、经典梗图和现成图库随你挑。改字、复制、下载，聊天随时有图。"/>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' rx='22' fill='%23d1fb68'/%3E%3Cpath d='M18 30h13m18 0h13M25 48q15 20 30 0' stroke='%231a1b17' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"/>
-  <title>有梗 — 话可以少，图不能输。</title>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#F6F7F8" id="theme-color-meta"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="description" content="有梗 · 斗图工坊：搜索优先的高质感斗图工作台。聚合 11,265+ 中文表情、KLIPY 百万动图/贴纸、全球梗图、Google Emoji Kitchen 混搭与 AI 造梗，即搜即复制。"/>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' rx='22' fill='%23C8F754'/%3E%3Cpath d='M18 30h13m18 0h13M25 48q15 20 30 0' stroke='%230C0D0F' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"/>
+  <title>有梗 · 斗图工坊 — 即搜即复制的现代斗图工具</title>
 </head>
 <body>
   <div id="app">
-    <header class="site-header wrap">
-      <a class="brand" href="/" aria-label="有梗首页"><span class="brand-icon"><i></i><i></i><b></b></span><strong>有梗<span>YOUGENG</span></strong></a>
-      <nav aria-label="主导航"><a class="active" href="#workbench">斗图工坊</a><button id="open-gallery">表情仓库<span class="tiny-dot"></span></button><button id="open-saved">我的收藏 <span id="saved-count">0</span></button></nav>
-      <span class="edition">随时随地，有梗接招 <span>↗</span></span>
+    <!-- Sticky Top Bar -->
+    <header class="topbar">
+      <div class="topbar-inner wrap">
+        <div class="topbar-left">
+          <button type="button" class="brand" id="brand-home" aria-label="返回有梗首页">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><b></b></span>
+            <span class="brand-text"><strong>有梗</strong><small>斗图工坊</small></span>
+          </button>
+          <a class="back-hub" href="https://aihes.dev/" target="_blank" rel="noopener noreferrer">← aihes.dev</a>
+        </div>
+
+        <nav class="mode-nav" role="tablist" aria-label="功能模式">
+          <button type="button" role="tab" class="nav-tab" id="tab-search" data-view="search" aria-selected="true" aria-controls="view-search">搜表情</button>
+          <button type="button" role="tab" class="nav-tab" id="tab-ai" data-view="ai" aria-selected="false" aria-controls="view-ai">AI 造梗</button>
+          <button type="button" role="tab" class="nav-tab" id="tab-emoji" data-view="emoji" aria-selected="false" aria-controls="view-emoji">Emoji 混搭</button>
+          <button type="button" role="tab" class="nav-tab" id="tab-saved" data-view="saved" aria-selected="false" aria-controls="view-saved">收藏夹 <span class="badge-count" id="saved-count">0</span></button>
+        </nav>
+
+        <div class="topbar-right">
+          <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换浅色/暗色主题" title="切换主题">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+          </button>
+          <a class="icon-btn" href="https://github.com/aihes/yougeng-doutu" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库" title="GitHub">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.78 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+          </a>
+        </div>
+      </div>
     </header>
 
-    <main>
-      <section class="hero wrap" aria-labelledby="hero-title">
-        <div class="hero-copy"><div class="eyebrow"><span></span> 你的互联网嘴替，已就位。</div><h1 id="hero-title">话可以少，<br/><em>图不能输</em><span class="period">。</span></h1><p>把想说的话交给我。<br/>一点灵感，一点离谱，下一张斗图就是你的。</p><a class="hero-link" href="#workbench">现在就来一张 <span>↘</span></a></div>
-        <div class="hero-art" aria-label="原创斗图示例">
-          <span class="orbit orbit-one">✳</span><span class="orbit orbit-two">+</span>
-          <div class="float-label">别打字了，发图吧！<svg viewBox="0 0 100 50"><path d="M5 5Q20 45 90 28m-12-10 14 10-15 12"/></svg></div>
-          <div class="hero-sticker sticker-back"><canvas id="hero-cat" width="512" height="512" role="img" aria-label="猫猫表情：我不理解，但大受震撼"></canvas></div>
-          <div class="hero-sticker sticker-front"><canvas id="hero-panda" width="512" height="512" role="img" aria-label="熊猫表情：问题不大，我先躺会"></canvas></div>
-          <span class="sticker-badge">今日份嘴替<br/><b>100% 在线</b></span><span class="small-handwritten">聊天的尽头是斗图 :)</span>
+    <main class="main wrap">
+      <!-- VIEW 1: SEARCH-FIRST HOME -->
+      <section class="view-panel" id="view-search" role="tabpanel" aria-labelledby="tab-search">
+        <div class="search-hero">
+          <div class="search-meta-pill">
+            <span class="pulse-dot"></span>
+            <span id="archive-size">11,265+ 中文表情 · KLIPY 百万动图/贴纸 · 全球梗图</span>
+          </div>
+          <h1 class="search-title">搜一句心情，<em>秒复制</em>斗图</h1>
+          <form id="search-form" class="omnibox" role="search">
+            <span class="omnibox-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </span>
+            <label class="sr-only" for="search-query">搜索表情包</label>
+            <input id="search-query" type="search" autocomplete="off" maxlength="100" placeholder="搜口语、心情或角色：老板画饼、已读乱回、周一下午不想干活、CPU烧了..."/>
+            <button type="button" class="omnibox-clear" id="search-clear" hidden aria-label="清空搜索">✕</button>
+            <kbd class="kbd-hint" aria-hidden="true">/</kbd>
+            <button type="submit" class="btn-primary omnibox-submit">搜图</button>
+          </form>
+
+          <div class="hot-chips" id="hot-chips" aria-label="高频场景热词">
+            <button type="button" class="chip" data-hot="老板画饼">老板画饼</button>
+            <button type="button" class="chip" data-hot="到点下班">到点下班</button>
+            <button type="button" class="chip" data-hot="已读乱回">已读乱回</button>
+            <button type="button" class="chip" data-hot="无语">无语</button>
+            <button type="button" class="chip" data-hot="摸鱼">摸鱼</button>
+            <button type="button" class="chip" data-hot="收到">收到</button>
+            <button type="button" class="chip" data-hot="吃瓜">吃瓜</button>
+            <button type="button" class="chip" data-hot="猫猫">猫猫</button>
+            <button type="button" class="chip" data-hot="发疯">发疯</button>
+            <button type="button" class="chip" data-hot="CPU烧了">CPU烧了</button>
+            <button type="button" class="chip" data-hot="谢谢老板">谢谢老板</button>
+            <button type="button" class="chip" data-hot="暴富">暴富</button>
+          </div>
         </div>
-      </section>
 
-      <div class="ticker" aria-hidden="true"><div>接不住的话 · 用图回答 <span>✳</span> EMOTIONS, BUT MAKE IT MEMES <span>✳</span> 灵感不打烊 · 斗图不冷场 <span>✳</span> 接不住的话 · 用图回答 <span>✳</span> EMOTIONS, BUT MAKE IT MEMES <span>✳</span></div></div>
+        <!-- Default Unsearched State: Trending Feed -->
+        <div id="trending-section" class="feed-section">
+          <div class="section-bar">
+            <div class="section-bar-left">
+              <h2>🔥 今日热梗 &amp; 随手拿图</h2>
+              <span class="section-sub" id="trending-sub">中文精选 · KLIPY 实时动图 · 全球热梗</span>
+            </div>
+            <button type="button" class="btn-ghost" id="refresh-trending">↻ 换一批</button>
+          </div>
+          <div class="meme-wall" id="trending-results" aria-live="polite"></div>
+        </div>
 
-      <section class="workbench wrap" id="workbench" aria-labelledby="workbench-title">
-        <div class="section-heading"><div><span class="section-kicker">LET'S MAKE SOME MEMES</span><h2 id="workbench-title">今天，想怎么接招？<span>↙</span></h2></div><span class="online"><span></span> 灵感营业中</span></div>
-        <div class="studio-layout">
-          <aside class="composer">
-            <div class="mode-tabs" role="tablist" aria-label="创作方式"><button role="tab" aria-selected="true" data-mode="smart">✳ AI 帮我出梗</button><button role="tab" aria-selected="false" data-mode="literal">原话直接上图</button></div>
-            <form id="create-form">
-              <label class="input-label" for="prompt">说说你的心情，或者粘贴对方的话 <span>01</span></label>
-              <div class="textarea-wrap"><textarea id="prompt" maxlength="160" rows="4" placeholder="比如：老板又说这个需求很简单……"></textarea><span id="char-count">0 / 160</span></div>
-              <div class="suggestions"><span>没灵感？试试</span><button type="button" data-prompt="上班好累，我只想下班">到点下班 ↗</button><button type="button" data-prompt="对方说得太离谱了，我很无语">无语住了 ↗</button><button type="button" data-prompt="朋友夸我太厉害了，想得瑟一下">低调得瑟 ↗</button></div>
-              <fieldset><legend>选个表情搭子 <span>02</span></legend><div class="style-options"><button type="button" class="selected" data-style="mix"><span>✦</span> 随机混搭</button><button type="button" data-style="panda"><span>◕</span> 熊猫出没</button><button type="button" data-style="cat"><span>ω</span> 猫猫上场</button><button type="button" data-style="classic"><span>▧</span> 经典梗图</button></div></fieldset>
-              <div class="tone-field"><label for="tone">这次用什么语气？</label><select id="tone"><option>随便发挥</option><option>有点阴阳</option><option>可爱一点</option><option>直接回怼</option></select></div>
-              <button class="primary generate-button" id="generate" type="submit"><span>给我整一组</span><span class="arrow">↗</span></button>
-              <p class="composer-note">一次 6 张 · 可改字 · 无水印保存</p>
-            </form>
-            <div class="upload-section"><span class="upload-symbol">↥</span><div><strong>自己的图，才够有梗</strong><p>上传照片，配上你的专属台词</p></div><label class="upload-button" for="upload">选张图</label><input id="upload" type="file" accept="image/png,image/jpeg,image/webp" hidden/></div>
-          </aside>
+        <!-- Searched State -->
+        <div id="search-results-section" class="feed-section" hidden>
+          <div class="search-controls-bar">
+            <div class="source-pills" id="source-tabs" role="tablist" aria-label="来源筛选">
+              <button type="button" role="tab" aria-selected="true" data-source="all">全部 <span class="pill-count" data-count="all"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="cn">中文表情 <span class="pill-count" data-count="cn"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="gif">动图 GIF <span class="pill-count" data-count="gif"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="klipy">KLIPY 动图 <span class="pill-count" data-count="klipy"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="global">全球梗图 <span class="pill-count" data-count="global"></span></button>
+            </div>
+            <button type="button" class="btn-ghost btn-sm" id="back-to-trending">← 返回今日热梗</button>
+          </div>
 
-          <div class="results-panel">
-            <div class="results-header"><div><h3 id="results-title">先来一组，热热身</h3><p id="results-subtitle">原创表情已就位，输入一句话开始整活。</p></div><button class="text-button" id="shuffle"><span>↻</span> 换一组</button></div>
-            <div id="status" role="status" aria-live="polite" hidden></div>
-            <div class="meme-grid" id="results"></div>
-            <div class="results-bottom"><span>✳ 点击图片改字，喜欢就收走。</span><button class="text-button" id="search-related">去仓库找现成的 ↗</button></div>
+          <div class="expanded-terms" id="expanded-terms" hidden></div>
+          <p class="search-status" id="search-status" role="status" aria-live="polite"></p>
+
+          <div class="meme-wall" id="archive-results"></div>
+
+          <div class="search-footer">
+            <button type="button" class="btn-secondary" id="load-more" hidden>加载更多 ↓</button>
+            <div class="ai-handoff-banner" id="ai-handoff-banner" hidden>
+              <div>
+                <strong>没搜到最对味的？</strong>
+                <span>让 AI 按这句话现场写 6 组爆梗配文，直接出图。</span>
+              </div>
+              <button type="button" class="btn-primary" id="handoff-to-ai">用「<span id="handoff-query"></span>」让 AI 现造一组 →</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <section class="warehouse wrap" id="warehouse" hidden aria-labelledby="warehouse-title"><div class="section-heading"><div><span class="section-kicker">THE MEME ARCHIVE</span><h2 id="warehouse-title">你的斗图弹药库<span>✳</span></h2></div><span class="archive-size" id="archive-size">11,265+ 索引 · 多源实时搜图</span></div><form id="search-form" class="search-form"><label class="sr-only" for="search-query">搜索表情包</label><input id="search-query" placeholder="搜口语、心情或角色，比如：老板画饼、周一下午不想干活、无语、CPU烧了" maxlength="100"/><button type="submit" class="primary">找图 ↗</button></form><div class="source-tabs" id="source-tabs" role="tablist" aria-label="图库来源筛选"><button type="button" role="tab" aria-selected="true" data-source="all">全部 <span class="tab-count" data-count="all"></span></button><button type="button" role="tab" aria-selected="false" data-source="cn">中文表情 <span class="tab-count" data-count="cn"></span></button><button type="button" role="tab" aria-selected="false" data-source="gif">动图 GIF <span class="tab-count" data-count="gif"></span></button><button type="button" role="tab" aria-selected="false" data-source="global">全球梗图 <span class="tab-count" data-count="global"></span></button></div><div class="expanded-terms" id="expanded-terms" hidden></div><p class="source-note">零存储多源聚合：<a href="https://github.com/zhaoolee/ChineseBQB" target="_blank" rel="noopener noreferrer">ChineseBQB</a> · <a href="https://github.com/JackEasons/emoticon" target="_blank" rel="noopener noreferrer">Emoticon</a> · <a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a> · <a href="https://justmeme.wtf" target="_blank" rel="noopener noreferrer">justmeme.wtf</a>（支持 AI 中英双语扩词）。版权归原作者；GIF 原图保留动画，改字导出为静态 PNG。</p><p id="search-status" role="status"></p><div class="archive-grid" id="archive-results"></div><button class="secondary load-more" id="load-more" hidden>加载更多 ↓</button></section>
+      <!-- VIEW 2: AI MEME GENERATOR -->
+      <section class="view-panel" id="view-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
+        <div class="panel-header">
+          <div>
+            <h2>AI 造梗工作台</h2>
+            <p>输入一句吐槽、心情或对方发来的消息，AI 一次写出 6 种不同接招姿势；也能上传自己的图配台词。</p>
+          </div>
+          <span class="live-tag"><span class="pulse-dot"></span> Workers AI 在线</span>
+        </div>
 
-      <section class="saved-section wrap" id="saved-section" hidden><div class="section-heading"><div><span class="section-kicker">YOUR PERSONAL COLLECTION</span><h2>收藏一点快乐<span>♡</span></h2></div><span class="archive-size">保存在当前浏览器</span></div><div class="meme-grid" id="saved-results"></div><p class="empty-message" id="saved-empty">还没收藏？点斗图旁的爱心，留住你的神回复。</p></section>
+        <div class="ai-layout">
+          <aside class="composer-card">
+            <div class="segmented" role="tablist" aria-label="创作方式">
+              <button type="button" role="tab" aria-selected="true" data-mode="smart">✦ AI 帮我出梗</button>
+              <button type="button" role="tab" aria-selected="false" data-mode="literal">原话直接上图</button>
+            </div>
 
-      <section class="how-it-works wrap"><span class="how-label">斗图，三步就够。</span><div><b>01</b><p>输入你的戏<strong>一句话，一种心情，一段对话。</strong></p></div><span class="step-arrow">→</span><div><b>02</b><p>挑一张嘴替<strong>原创模板、公开图库、AI 现画。</strong></p></div><span class="step-arrow">→</span><div><b>03</b><p>收走，接招<strong>改个字，存张图，发到聊天里。</strong></p></div></section>
+            <form id="create-form">
+              <label class="field-label" for="prompt">
+                <span>说说你的心情，或者粘贴对方的话</span>
+                <span class="char-counter" id="char-count">0 / 160</span>
+              </label>
+              <textarea id="prompt" maxlength="160" rows="4" placeholder="比如：老板又说这个需求很简单、周一下午灵魂已出窍……"></textarea>
+
+              <div class="mini-prompts">
+                <span>试试：</span>
+                <button type="button" data-prompt="上班好累，我只想下班">到点下班</button>
+                <button type="button" data-prompt="对方说得太离谱了，我很无语">无语住了</button>
+                <button type="button" data-prompt="朋友夸我太厉害了，想得瑟一下">低调得瑟</button>
+              </div>
+
+              <fieldset class="style-fieldset">
+                <legend class="field-label">选个表情搭子</legend>
+                <div class="style-grid">
+                  <button type="button" class="style-opt selected" data-style="mix"><span>✦</span>随机混搭</button>
+                  <button type="button" class="style-opt" data-style="panda"><span>🐼</span>熊猫出没</button>
+                  <button type="button" class="style-opt" data-style="cat"><span>🐱</span>猫猫上场</button>
+                  <button type="button" class="style-opt" data-style="classic"><span>🖼</span>经典梗图</button>
+                </div>
+              </fieldset>
+
+              <div class="tone-row">
+                <label for="tone">这次用什么语气？</label>
+                <select id="tone">
+                  <option>随便发挥</option>
+                  <option>有点阴阳</option>
+                  <option>可爱一点</option>
+                  <option>直接回怼</option>
+                </select>
+              </div>
+
+              <button class="btn-primary btn-full" id="generate" type="submit">
+                <span>给我整一组</span>
+                <span>↗</span>
+              </button>
+              <p class="helper-note">一次 6 张 · 可直接复制 / 改字 / AI 重绘 · 无水印</p>
+            </form>
+
+            <div class="upload-box">
+              <div>
+                <strong>用自己的照片做斗图</strong>
+                <p>仅在本地浏览器处理，不上传服务器</p>
+              </div>
+              <label class="btn-secondary btn-sm" for="upload">选张图</label>
+              <input id="upload" type="file" accept="image/png,image/jpeg,image/webp" hidden/>
+            </div>
+          </aside>
+
+          <div class="ai-results-panel" id="results-panel">
+            <div class="section-bar">
+              <div>
+                <h3 id="results-title">先来一组热热身</h3>
+                <p class="section-sub" id="results-subtitle">原创表情已就位，点卡片直接复制或改字。</p>
+              </div>
+              <button type="button" class="btn-ghost" id="shuffle">↻ 换一组</button>
+            </div>
+            <div id="status" class="status-banner" role="status" aria-live="polite" hidden></div>
+            <div class="ai-meme-grid" id="results"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: EMOJI KITCHEN STUDIO -->
+      <section class="view-panel" id="view-emoji" role="tabpanel" aria-labelledby="tab-emoji" hidden>
+        <div class="panel-header">
+          <div>
+            <h2>Emoji 混搭工坊 <span class="sub-tag">Google Emoji Kitchen</span></h2>
+            <p>任选两个高频 Emoji 实时合成官方高清贴纸，支持一键复制或直接加句中文变成斗图。</p>
+          </div>
+          <span class="live-tag" id="ek-stats">36 个高频 Emoji · 612 种官方认证组合</span>
+        </div>
+
+        <div class="ek-presets-bar" id="ek-presets" aria-label="中文趣味情绪预设"></div>
+
+        <div class="ek-studio">
+          <div class="ek-picker-card">
+            <div class="ek-picker-head">
+              <span>左侧 Emoji</span>
+              <strong id="ek-left-label">🤡 小丑</strong>
+            </div>
+            <div class="ek-grid" id="ek-left-grid" role="listbox" aria-label="选择左侧 Emoji"></div>
+          </div>
+
+          <div class="ek-stage-card">
+            <div class="ek-formula">
+              <span class="ek-formula-pill" id="ek-formula-text">🤡 + 💻</span>
+              <span class="ek-preset-badge" id="ek-preset-name">打工小丑</span>
+            </div>
+
+            <div class="ek-preview-frame">
+              <img id="ek-preview-img" alt="Emoji 混搭高清贴纸预览"/>
+            </div>
+
+            <div class="ek-stage-tools">
+              <button type="button" class="btn-ghost btn-sm" id="ek-random">🎲 随机混搭</button>
+              <button type="button" class="btn-ghost btn-sm" id="ek-swap">⇄ 互换左右</button>
+            </div>
+
+            <div class="ek-actions">
+              <button type="button" class="btn-primary" id="ek-copy">一键复制贴纸</button>
+              <button type="button" class="btn-accent" id="ek-caption">加句中文变斗图</button>
+              <button type="button" class="btn-secondary" id="ek-download">下载 PNG</button>
+              <button type="button" class="btn-secondary" id="ek-fav">♡ 收藏</button>
+            </div>
+          </div>
+
+          <div class="ek-picker-card">
+            <div class="ek-picker-head">
+              <span>右侧 Emoji</span>
+              <strong id="ek-right-label">💻 打工</strong>
+            </div>
+            <div class="ek-grid" id="ek-right-grid" role="listbox" aria-label="选择右侧 Emoji"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SAVED COLLECTION -->
+      <section class="view-panel" id="view-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
+        <div class="panel-header">
+          <div>
+            <h2>我的收藏夹</h2>
+            <p>保存在当前浏览器本地（最多 24 张），随时一键复制、改字或下载。</p>
+          </div>
+        </div>
+        <div class="meme-wall" id="saved-results"></div>
+        <div class="empty-state" id="saved-empty">
+          <div class="empty-icon">♡</div>
+          <h3>还没有收藏的表情</h3>
+          <p>在搜表情、AI 造梗或 Emoji 混搭里点一下爱心，把你的神回复都存这里。</p>
+          <div class="empty-actions">
+            <button type="button" class="btn-primary" data-jump="search">去搜表情</button>
+            <button type="button" class="btn-secondary" data-jump="emoji">玩 Emoji 混搭</button>
+          </div>
+        </div>
+      </section>
     </main>
-    <footer class="wrap"><a class="footer-brand" href="/">有梗 <span>YOUGENG</span></a><p>认真生活，偶尔发疯。 <span>© 2026 有梗</span></p><button class="text-button" id="about">关于这个小工坊 ↗</button></footer>
+
+    <footer class="site-footer wrap">
+      <div class="footer-left">
+        <strong>有梗 · 斗图工坊</strong>
+        <span>零图片自存储 · 聚合 ChineseBQB / Emoticon / KLIPY / Memegen / justmeme.wtf / Emoji Kitchen</span>
+      </div>
+      <div class="footer-right">
+        <button type="button" class="footer-link" id="about">关于与版权</button>
+        <a class="footer-link" href="https://aihes.dev/" target="_blank" rel="noopener noreferrer">aihes.dev</a>
+        <a class="footer-link" href="https://github.com/aihes/yougeng-doutu" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </footer>
   </div>
 
-  <dialog id="editor" aria-labelledby="editor-title"><div class="dialog-heading"><div><span class="section-kicker">MAKE IT YOURS</span><h2 id="editor-title">这张，你说了算。</h2></div><button class="icon-button close-dialog" aria-label="关闭编辑器">✕</button></div><div class="editor-layout"><div class="editor-preview"><canvas id="editor-canvas" width="768" height="768" hidden></canvas><img id="editor-image" alt="斗图预览，可长按保存"/><span id="editor-source"></span></div><div class="editor-controls"><label for="caption">我的台词</label><textarea id="caption" maxlength="100" rows="3"></textarea><label for="font-size">字大一点 <span id="font-size-value">48</span></label><input type="range" id="font-size" min="28" max="70" value="48"/><label for="layout">文字放这里</label><select id="layout"><option value="bottom">底部白边</option><option value="top">顶部白边</option><option value="overlay">图片下方叠字</option></select><div class="background-label">背景颜色<div class="swatches"><button data-bg="#ffffff" class="selected" aria-label="白色背景" style="--swatch:#fff"></button><button data-bg="#f2f7df" aria-label="浅绿背景" style="--swatch:#f2f7df"></button><button data-bg="#fff2c9" aria-label="浅黄背景" style="--swatch:#fff2c9"></button><button data-bg="#fce6e8" aria-label="浅粉背景" style="--swatch:#fce6e8"></button></div></div><button class="secondary" id="draw-ai">✳ 让 AI 重新画一张</button><p class="draw-note" id="draw-note">按这张图的情绪画一张新表情，约需 10–30 秒。</p><a class="primary" id="download" download="有梗斗图.png" role="button" aria-disabled="true">下载 PNG <span>↓</span></a><button class="secondary" id="copy-image">复制图片 <span>▢</span></button><a id="original-download" class="secondary" hidden>下载原始 GIF ↓</a></div></div><p class="editor-footnote">手机可长按预览保存；图片复制需要浏览器支持。</p></dialog>
-  <dialog id="about-dialog"><div class="dialog-heading"><h2>你好，这里有梗。</h2><button class="icon-button close-dialog" aria-label="关闭说明">✕</button></div><div class="about-content"><p>这是一个把想说的话变成表情包的小工坊。AI 帮你写配文，原创插画负责接招，也可以从零存储多源图库找图，或让 AI 现画。</p><p>原创模板由有梗绘制。公开图库聚合 <a href="https://github.com/zhaoolee/ChineseBQB" target="_blank" rel="noopener noreferrer">ChineseBQB</a>、<a href="https://github.com/JackEasons/emoticon" target="_blank" rel="noopener noreferrer">Emoticon</a>、<a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a>（209 套经典模板）与 <a href="https://justmeme.wtf" target="_blank" rel="noopener noreferrer">justmeme.wtf</a>（全球热梗模板），所有图片零自存储、按需白名单代理，版权归各自原作者。</p><p>上传的照片只在你的浏览器里处理。输入文字与口语搜图扩词会交给 Cloudflare Workers AI；收藏仅保存在当前浏览器，不会同步到其他设备。</p></div></dialog>
+  <!-- HD CAPTION EDITOR DIALOG -->
+  <dialog id="editor" aria-labelledby="editor-title">
+    <div class="dialog-head">
+      <div>
+        <span class="dialog-kicker">高清配字编辑器</span>
+        <h2 id="editor-title">改一句台词，马上接招</h2>
+      </div>
+      <button type="button" class="icon-btn close-dialog" aria-label="关闭编辑器">✕</button>
+    </div>
+    <div class="editor-layout">
+      <div class="editor-preview">
+        <canvas id="editor-canvas" width="768" height="768" hidden></canvas>
+        <div class="editor-stage">
+          <img id="editor-image" alt="斗图预览，可长按保存"/>
+        </div>
+        <div class="editor-source-row">
+          <span id="editor-source"></span>
+        </div>
+      </div>
+
+      <div class="editor-controls">
+        <label class="field-label" for="caption">我的台词</label>
+        <textarea id="caption" maxlength="100" rows="3" placeholder="输入想配的中文台词（留空则保留原图）"></textarea>
+
+        <label class="field-label" for="font-size">
+          <span>字号大小</span>
+          <span id="font-size-value">48</span>
+        </label>
+        <input type="range" id="font-size" min="28" max="70" value="48"/>
+
+        <label class="field-label" for="layout">文字位置</label>
+        <select id="layout">
+          <option value="bottom">底部白边</option>
+          <option value="top">顶部白边</option>
+          <option value="overlay">图片下方叠字</option>
+        </select>
+
+        <div class="bg-picker">
+          <span class="field-label">画布背景色</span>
+          <div class="swatches">
+            <button type="button" data-bg="#ffffff" class="selected" aria-label="白色背景" style="--swatch:#ffffff"></button>
+            <button type="button" data-bg="#f2f7df" aria-label="浅绿背景" style="--swatch:#f2f7df"></button>
+            <button type="button" data-bg="#fff2c9" aria-label="浅黄背景" style="--swatch:#fff2c9"></button>
+            <button type="button" data-bg="#fce6e8" aria-label="浅粉背景" style="--swatch:#fce6e8"></button>
+          </div>
+        </div>
+
+        <div class="editor-btn-group">
+          <button type="button" class="btn-primary btn-full" id="copy-image">一键复制图片</button>
+          <a class="btn-secondary btn-full" id="download" download="有梗斗图.png" role="button" aria-disabled="true">下载高清 PNG ↓</a>
+          <a class="btn-secondary btn-full" id="original-download" hidden>下载原始 GIF 动图 ↓</a>
+          <button type="button" class="btn-ghost btn-full" id="draw-ai">✦ 让 AI 重新画一张</button>
+        </div>
+        <p class="draw-note" id="draw-note">按当前情绪重绘一张原创表情，约需 10–30 秒。</p>
+      </div>
+    </div>
+    <p class="editor-footnote">手机可长按预览图保存；改字导出为高清 768×768 PNG。</p>
+  </dialog>
+
+  <!-- ABOUT DIALOG -->
+  <dialog id="about-dialog" aria-labelledby="about-title">
+    <div class="dialog-head">
+      <div>
+        <span class="dialog-kicker">ABOUT YOUGENG</span>
+        <h2 id="about-title">关于「有梗 · 斗图工坊」</h2>
+      </div>
+      <button type="button" class="icon-btn close-dialog" aria-label="关闭说明">✕</button>
+    </div>
+    <div class="about-body">
+      <p>有梗是一个<strong>搜索优先、即搜即复制</strong>的零存储斗图工作台。你可以直接搜索中英口语找表情和动图，用 Google Emoji Kitchen 混搭官方贴纸，或让 AI 现场写梗配图。</p>
+      <p><strong>零图片自存储声明</strong>：本站不存储任何第三方图片文件，仅聚合公开索引与官方 API（<a href="https://github.com/zhaoolee/ChineseBQB" target="_blank" rel="noopener noreferrer">ChineseBQB</a>、<a href="https://github.com/JackEasons/emoticon" target="_blank" rel="noopener noreferrer">Emoticon</a>、<a href="https://klipy.com" target="_blank" rel="noopener noreferrer">KLIPY</a>、<a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a>、<a href="https://justmeme.wtf" target="_blank" rel="noopener noreferrer">justmeme.wtf</a>、Reddit 热梗与 Google Emoji Kitchen），通过严格白名单代理按需加载。所有第三方素材版权归原作者所有。</p>
+      <p><strong>隐私说明</strong>：上传的本地图片仅在你的浏览器 Canvas 内处理，不会上传服务器；收藏夹仅存于当前浏览器 localStorage。</p>
+    </div>
+  </dialog>
+
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="/src/main.js"></script>
 </body>
