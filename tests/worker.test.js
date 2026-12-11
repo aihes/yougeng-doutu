@@ -604,3 +604,9 @@ test('draw errors are explicit and successful response is an image', async () =>
   env.AI.run = async () => { throw new Error('unavailable'); };
   assert.equal((await worker.fetch(postRequest('/api/draw', { text: '猫猫' }), env)).status, 503);
 });
+
+test('frontend/index.html wires stats.aihes.dev tracker for meme.aihes.dev', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
+  assert.ok(html.includes('https://stats.aihes.dev/t.js'));
+  assert.ok(html.includes('data-site="meme.aihes.dev"'));
+});
