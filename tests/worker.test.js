@@ -1,38 +1,400 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, {searchCatalog, fallbackCaptions} from '../worker/index.js';
-const request=(path,data,headers={})=>new Request(`https://example.test${path}`,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)});
-const limiter={limit:async()=>({success:true})};
-test('catalog search matches intent, paginates, and never invents results',()=>{
-  const first=searchCatalog('开心');const next=searchCatalog('开心',24);
-  assert(first.total>24);assert.equal(first.items.length,24);assert.notEqual(first.items[0].id,next.items[0].id);
-  assert.equal(searchCatalog('无此词xyz987q').total,0);assert.equal(searchCatalog('').items.length,0);
-  assert(searchCatalog('熊猫头').items[0].source.startsWith('https://github.com/zhaoolee/ChineseBQB/'));
+import worker, {
+  searchCatalog,
+  searchMemes,
+  fallbackCaptions,
+  validateProxyUrl,
+  searchMemegen,
+  searchJustMeme,
+  searchKlipy,
+  searchGiphy,
+  expandQueryWithAI,
+} from '../worker/index.js';
+import { _resetProviderCaches } from '../worker/providers.js';
+
+const postRequest = (path, data, headers = {}) =>
+  new Request(`https://example.test${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(data),
+  });
+const limiter = { limit: async () => ({ success: true }) };
+
+async function withMockFetch(mockFn, fn) {
+  const original = globalThis.fetch;
+  globalThis.fetch = mockFn;
+  _resetProviderCaches();
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = original;
+    _resetProviderCaches();
+  }
+}
+
+test('multi-source catalog search matches ChineseBQB & Emoticon, paginates, and never invents results', () => {
+  const first = searchCatalog('开心');
+  const next = searchCatalog('开心', 24);
+  assert(first.catalogCount > 10000);
+  assert(first.total > 24);
+  assert.equal(first.items.length, 24);
+  assert.equal(first.hasMore, true);
+  assert.notEqual(first.items[0].id, next.items[0].id);
+
+  assert.equal(searchCatalog('无此词xyz987q').total, 0);
+  assert.equal(searchCatalog('').items.length, 0);
+
+  const panda = searchCatalog('熊猫头');
+  assert(panda.total > 0);
+  assert(panda.items[0].originUrl.startsWith('https://github.com/zhaoolee/ChineseBQB/'));
+
+  // Emoticon source (s: 1)
+  const emoticonHit = searchCatalog('七濑胡桃');
+  assert(emoticonHit.total > 50);
+  assert(emoticonHit.items.some((x) => x.sourceName === 'Emoticon' && x.originUrl.includes('JackEasons/emoticon')));
+
+  // Colloquial queries via 40+ built-in synonym groups (without AI)
+  for (const q of ['老板画饼', '周一下午不想干活', '收到', '无语', 'CPU烧了']) {
+    const res = searchCatalog(q);
+    assert(res.total >= 20, `expected >= 20 catalog hits for ${q}, got ${res.total}`);
+  }
 });
-test('invalid input and cross origin requests never reach AI',async()=>{
-  const env={AI:{run:()=>{throw new Error('must not call AI');}}};
-  for(const text of ['',null,'x'.repeat(161)])assert.equal((await worker.fetch(request('/api/generate',{text}),env)).status,400);
-  assert.equal((await worker.fetch(request('/api/generate',{text:'测试'},{Origin:'https://bad.test'}),env)).status,403);
-  assert.equal((await worker.fetch(new Request('https://example.test/api/generate'),env)).status,405);
-  assert.equal((await worker.fetch(request('/api/generate',{text:'x'.repeat(10000)}),env)).status,400);
+
+test('Memegen and justmeme.wtf adapters parse templates, decode entities, and route through safe proxy', async () => {
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://api.memegen.link/templates')) {
+      return Response.json([
+        {
+          id: 'harold',
+          name: 'Hide the Pain Harold',
+          blank: 'https://api.memegen.link/images/harold.jpg',
+          keywords: ['boss', 'fake smile', 'pain'],
+          source: 'https://knowyourmeme.com/memes/hide-the-pain-harold',
+        },
+        {
+          id: 'badhost',
+          name: 'Blocked Evil',
+          blank: 'https://evil.test/hack.png',
+          keywords: ['boss'],
+        },
+      ]);
+    }
+    if (u.startsWith('https://justmeme.wtf/api/v1/templates/search')) {
+      return Response.json({
+        success: true,
+        templates: [
+          {
+            id: '354000104-im-tired-boss',
+            name: 'I&#039;m tired boss',
+            slug: '354000104-im-tired-boss',
+            url: 'https://i.imgflip.com/4/5urg88.jpg',
+          },
+          {
+            id: 'evil-ssrf',
+            name: 'Evil',
+            url: 'http://169.254.169.254/latest/meta-data.jpg',
+          },
+        ],
+      });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }, async () => {
+    const mg = await searchMemegen('老板画饼', { zh: ['老板', '假笑'], en: ['boss', 'fake smile'] });
+    assert.equal(mg.length, 1);
+    assert.equal(mg[0].sourceName, 'Memegen');
+    assert.equal(mg[0].sourceType, 'global');
+    assert(mg[0].url.startsWith('/api/proxy?url='));
+
+    const jm = await searchJustMeme(['boss']);
+    assert.equal(jm.length, 1);
+    assert.equal(jm[0].title, "I'm tired boss");
+    assert.equal(jm[0].sourceName, 'justmeme.wtf');
+    assert(jm[0].url.startsWith('/api/proxy?url='));
+  });
 });
-test('AI captions remain structured and failures disclose local fallback',async()=>{
-  const result=fallbackCaptions('下班了');const env={TEXT_LIMIT:limiter,AI:{run:async()=>({response:JSON.stringify({items:result})})}};
-  const success=await (await worker.fetch(request('/api/generate',{text:'下班了'}),env)).json();assert.equal(success.source,'AI 灵感');assert.equal(success.items.length,6);
-  env.AI.run=async()=>({choices:[{message:{content:JSON.stringify({items:result})}}]});
-  assert.equal((await (await worker.fetch(request('/api/generate',{text:'下班了'}),env)).json()).source,'AI 灵感');
-  env.AI.run=async()=>{throw new Error('service unavailable');};
-  const failed=await (await worker.fetch(request('/api/generate',{text:'下班了'}),env)).json();assert.equal(failed.source,'本地灵感');assert(failed.notice);
+
+test('KLIPY and GIPHY adapters gracefully skip without keys and work when keys are provided', async () => {
+  assert.deepEqual(await searchKlipy({}, 'tired'), []);
+  assert.deepEqual(await searchGiphy({}, 'tired'), []);
+
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.includes('api.klipy.com')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 'k1',
+              title: 'Tired Cat',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/abc123/tired.gif' } } },
+              url: 'https://klipy.com/gifs/tired-cat',
+            },
+            {
+              id: 'k2',
+              title: 'Bad Host',
+              file: { sm: { gif: { url: 'https://evil.example/a.gif' } } },
+            },
+          ],
+        },
+      });
+    }
+    if (u.includes('api.giphy.com')) {
+      return Response.json({
+        data: [
+          {
+            id: 'g1',
+            title: 'Overtime Reaction',
+            images: { fixed_width: { url: 'https://media2.giphy.com/media/xyz123/200w.gif?cid=test' } },
+            url: 'https://giphy.com/gifs/xyz123',
+          },
+        ],
+      });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }, async () => {
+    const klipy = await searchKlipy({ KLIPY_API_KEY: 'test-klipy-key' }, 'tired');
+    assert.equal(klipy.length, 1);
+    assert.equal(klipy[0].sourceName, 'KLIPY');
+    assert.equal(klipy[0].animated, true);
+    assert(klipy[0].url.startsWith('/api/proxy?url='));
+
+    const giphy = await searchGiphy({ GIPHY_API_KEY: 'test-giphy-key' }, 'tired');
+    assert.equal(giphy.length, 1);
+    assert.equal(giphy[0].sourceName, 'GIPHY');
+    assert.equal(giphy[0].animated, true);
+    assert(giphy[0].url.startsWith('/api/proxy?url='));
+  });
 });
-test('literal mode preserves custom text and rate limits return 429',async()=>{
-  const data=await (await worker.fetch(request('/api/generate',{text:'今天不加班',mode:'literal'}),{TEXT_LIMIT:limiter})).json();assert(data.items.every(x=>x.text==='今天不加班'));
-  const rejected=await worker.fetch(request('/api/generate',{text:'下班'}),{TEXT_LIMIT:{limit:async()=>({success:false})}});assert.equal(rejected.status,429);assert.equal(rejected.headers.get('Retry-After'),'60');
+
+test('AI bilingual query expansion works and gracefully degrades on failure', async () => {
+  const aiEnv = {
+    AI: {
+      run: async () => ({
+        response: JSON.stringify({
+          zh: ['老板', '画饼', '假笑', '打工', '无语', '白眼'],
+          en: ['boss', 'skeptical', 'tired'],
+        }),
+      }),
+    },
+  };
+  const ok = await expandQueryWithAI(aiEnv, '老板又开始画大饼了');
+  assert(ok.zh.includes('老板'));
+  assert(ok.en.includes('boss'));
+
+  const brokenEnv = {
+    AI: {
+      run: async () => {
+        throw new Error('AI unavailable');
+      },
+    },
+  };
+  const degraded = await expandQueryWithAI(brokenEnv, '老板又开始画大饼了');
+  assert.deepEqual(degraded.zh, []);
+  assert.deepEqual(degraded.en, []);
 });
-test('image proxy only accepts known resource IDs and template names',async()=>{
-  for(const url of ['/api/resource?id=https://localhost','/api/resource?id=-1','/api/resource?id=999999','/api/template?id=../../secrets'])assert.equal((await worker.fetch(new Request(`https://example.test${url}`),{})).status,404);
+
+test('/api/search supports source filters (all/cn/gif/global), pagination, counts, and expandedTerms', async () => {
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.startsWith('https://api.memegen.link/templates')) {
+      return Response.json([
+        {
+          id: 'fine',
+          name: 'This is Fine',
+          blank: 'https://api.memegen.link/images/fine.png',
+          keywords: ['fire', 'work', 'tired'],
+          source: 'https://memegen.link',
+        },
+      ]);
+    }
+    if (u.startsWith('https://justmeme.wtf/api/v1/templates/search')) {
+      return Response.json({
+        success: true,
+        templates: [
+          {
+            id: '101-tired',
+            name: 'Tired Boss',
+            url: 'https://i.imgflip.com/4/5urg88.jpg',
+          },
+        ],
+      });
+    }
+    return new Response('not found', { status: 404 });
+  }, async () => {
+    const allRes = await (
+      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=all'), {})
+    ).json();
+    assert(allRes.total > 24);
+    assert.equal(allRes.hasMore, true);
+    assert(allRes.counts.cn > 0);
+    assert(allRes.counts.gif > 0);
+    assert(allRes.counts.global >= 1);
+    assert.equal(allRes.counts.all, allRes.counts.cn + allRes.counts.global);
+    assert(allRes.expandedTerms.zh.length > 0);
+    assert(allRes.expandedTerms.en.length > 0);
+
+    const gifRes = await (
+      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=gif'), {})
+    ).json();
+    assert(gifRes.items.length > 0);
+    assert(gifRes.items.every((x) => x.animated === true));
+
+    const globalRes = await (
+      await worker.fetch(new Request('https://example.test/api/search?q=%E8%80%81%E6%9D%BF%E7%94%BB%E9%A5%BC&source=global'), {})
+    ).json();
+    assert(globalRes.items.length >= 1);
+    assert(globalRes.items.every((x) => x.sourceType === 'global'));
+
+    const page2 = await searchMemes({}, '老板画饼', { offset: 24, source: 'cn' });
+    assert.equal(page2.items.length, 24);
+    assert.notEqual(page2.items[0].id, allRes.items[0].id);
+  });
 });
-test('draw errors are explicit and successful response is an image',async()=>{
-  const env={IMAGE_LIMIT:limiter,IMAGE_GLOBAL_LIMIT:limiter,AI:{run:async()=>({image:'YWJj'})}};
-  const data=await (await worker.fetch(request('/api/draw',{text:'猫猫'}),env)).json();assert.equal(data.image,'data:image/jpeg;base64,YWJj');
-  env.AI.run=async()=>{throw new Error('unavailable');};assert.equal((await worker.fetch(request('/api/draw',{text:'猫猫'}),env)).status,503);
+
+test('strict SSRF allowlist blocks unsafe proxy URLs, redirects, bad MIME, and oversize images', async () => {
+  const blocked = [
+    '',
+    'http://i.imgflip.com/4/5urg88.jpg',
+    'https://localhost/a.png',
+    'https://127.0.0.1/a.png',
+    'https://169.254.169.254/latest/meta-data.jpg',
+    'https://evil.com/image.png',
+    'https://i.imgflip.com/../secret.png',
+    'https://i.imgflip.com/%2e%2e/secret.png',
+    'https://i.imgflip.com/4/5urg88.jpg?evil=1',
+    'https://i.imgflip.com/admin/page.html',
+    'https://api.memegen.link/templates',
+    'https://user:pass@i.imgflip.com/4/5urg88.jpg',
+    'https://i.imgflip.com:8443/4/5urg88.jpg',
+  ];
+  for (const bad of blocked) {
+    assert.equal(validateProxyUrl(bad), null, `should block ${bad}`);
+    const res = await worker.fetch(new Request(`https://example.test/api/proxy?url=${encodeURIComponent(bad)}`), {});
+    assert.equal(res.status, 403, `proxy should return 403 for ${bad}`);
+  }
+
+  // Valid allowlisted URLs pass validator
+  assert(validateProxyUrl('https://i.imgflip.com/4/5urg88.jpg'));
+  assert(validateProxyUrl('https://api.memegen.link/images/3hd.jpg'));
+  assert(validateProxyUrl('https://static.klipy.com/ii/abc/cat.gif'));
+  assert(validateProxyUrl('https://media0.giphy.com/media/abc/200w.gif?cid=123'));
+
+  // Resource and template path traversal checks
+  for (const url of [
+    '/api/resource?id=https://localhost',
+    '/api/resource?id=-1',
+    '/api/resource?id=999999',
+    '/api/template?id=../../secrets',
+    '/api/template?id=BAD_UPPER',
+  ]) {
+    assert.equal((await worker.fetch(new Request(`https://example.test${url}`), {})).status, 404);
+  }
+
+  // Proxy runtime checks: valid image, redirect to evil host, bad content-type, >5MB rejection
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.endsWith('/good.jpg')) {
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '4' },
+      });
+    }
+    if (u.endsWith('/redir.jpg')) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: 'https://evil.internal/secret.jpg' },
+      });
+    }
+    if (u.endsWith('/html.jpg')) {
+      return new Response('<html>not image</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      });
+    }
+    if (u.endsWith('/huge.jpg')) {
+      return new Response(new Uint8Array([1]), {
+        status: 200,
+        headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '6000000' },
+      });
+    }
+    return new Response('not found', { status: 404 });
+  }, async () => {
+    const ok = await worker.fetch(
+      new Request(`https://example.test/api/proxy?url=${encodeURIComponent('https://i.imgflip.com/4/good.jpg')}`),
+      {}
+    );
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('Content-Type'), 'image/jpeg');
+    assert.equal(ok.headers.get('Cache-Control'), 'public, max-age=86400');
+
+    const redir = await worker.fetch(
+      new Request(`https://example.test/api/proxy?url=${encodeURIComponent('https://i.imgflip.com/4/redir.jpg')}`),
+      {}
+    );
+    assert.equal(redir.status, 403);
+
+    const html = await worker.fetch(
+      new Request(`https://example.test/api/proxy?url=${encodeURIComponent('https://i.imgflip.com/4/html.jpg')}`),
+      {}
+    );
+    assert.equal(html.status, 502);
+
+    const huge = await worker.fetch(
+      new Request(`https://example.test/api/proxy?url=${encodeURIComponent('https://i.imgflip.com/4/huge.jpg')}`),
+      {}
+    );
+    assert.equal(huge.status, 413);
+  });
+});
+
+test('/api/health reports multi-source status and optional key flags without leaking secrets', async () => {
+  const res = await (await worker.fetch(new Request('https://example.test/api/health'), {})).json();
+  assert.equal(res.ok, true);
+  assert(res.catalogCount > 10000);
+  assert.equal(res.sources.klipy, false);
+  assert.equal(res.sources.giphy, false);
+  assert(res.sources.chineseBQB > 5000);
+  assert(res.sources.emoticon > 4000);
+});
+
+test('invalid input and cross origin requests never reach AI', async () => {
+  const env = { AI: { run: () => { throw new Error('must not call AI'); } } };
+  for (const text of ['', null, 'x'.repeat(161)]) {
+    assert.equal((await worker.fetch(postRequest('/api/generate', { text }), env)).status, 400);
+  }
+  assert.equal((await worker.fetch(postRequest('/api/generate', { text: '测试' }, { Origin: 'https://bad.test' }), env)).status, 403);
+  assert.equal((await worker.fetch(new Request('https://example.test/api/generate'), env)).status, 405);
+  assert.equal((await worker.fetch(postRequest('/api/generate', { text: 'x'.repeat(10000) }), env)).status, 400);
+});
+
+test('AI captions remain structured and failures disclose local fallback', async () => {
+  const result = fallbackCaptions('下班了');
+  const env = { TEXT_LIMIT: limiter, AI: { run: async () => ({ response: JSON.stringify({ items: result }) }) } };
+  const success = await (await worker.fetch(postRequest('/api/generate', { text: '下班了' }), env)).json();
+  assert.equal(success.source, 'AI 灵感');
+  assert.equal(success.items.length, 6);
+  env.AI.run = async () => ({ choices: [{ message: { content: JSON.stringify({ items: result }) } }] });
+  assert.equal((await (await worker.fetch(postRequest('/api/generate', { text: '下班了' }), env)).json()).source, 'AI 灵感');
+  env.AI.run = async () => { throw new Error('service unavailable'); };
+  const failed = await (await worker.fetch(postRequest('/api/generate', { text: '下班了' }), env)).json();
+  assert.equal(failed.source, '本地灵感');
+  assert(failed.notice);
+});
+
+test('literal mode preserves custom text and rate limits return 429', async () => {
+  const data = await (await worker.fetch(postRequest('/api/generate', { text: '今天不加班', mode: 'literal' }), { TEXT_LIMIT: limiter })).json();
+  assert(data.items.every((x) => x.text === '今天不加班'));
+  const rejected = await worker.fetch(postRequest('/api/generate', { text: '下班' }), { TEXT_LIMIT: { limit: async () => ({ success: false }) } });
+  assert.equal(rejected.status, 429);
+  assert.equal(rejected.headers.get('Retry-After'), '60');
+});
+
+test('draw errors are explicit and successful response is an image', async () => {
+  const env = { IMAGE_LIMIT: limiter, IMAGE_GLOBAL_LIMIT: limiter, AI: { run: async () => ({ image: 'YWJj' }) } };
+  const data = await (await worker.fetch(postRequest('/api/draw', { text: '猫猫' }), env)).json();
+  assert.equal(data.image, 'data:image/jpeg;base64,YWJj');
+  env.AI.run = async () => { throw new Error('unavailable'); };
+  assert.equal((await worker.fetch(postRequest('/api/draw', { text: '猫猫' }), env)).status, 503);
 });

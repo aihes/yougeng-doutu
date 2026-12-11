@@ -13,7 +13,7 @@ const samples=[
  {text:'表面稳如老狗\n内心慌得一批',kind:'panda',mood:'shocked'},
  {text:'不想努力了\n想被投喂',kind:'cat',mood:'sad'},
 ].map((x,i)=>({...x,id:`sample-${i}`,source:'原创模板',visual:`A funny expressive ${x.kind==='panda'?'panda':'orange cat'} looking ${x.mood}, bold black outlines, simple doodle reaction sticker, white background`}));
-let items=structuredClone(samples),mode='smart',style='mix',busy=false,variation=0,current=null,editorRevision=0,searchRevision=0,searchOffset=0,searchQuery='',searchTotal=0,toastTimer;
+let items=structuredClone(samples),mode='smart',style='mix',busy=false,variation=0,current=null,editorRevision=0,searchRevision=0,searchOffset=0,searchQuery='',searchTotal=0,searchSource='all',toastTimer;
 let saved=[];try{const raw=JSON.parse(localStorage.getItem('yougeng-saved')||'[]');saved=Array.isArray(raw)?raw.filter(x=>x&&typeof x.text==='string').slice(0,24):[];}catch{}
 function toast(text){$('toast').textContent=text;$('toast').classList.add('visible');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('visible'),3500);}
 function setStatus(text,type=''){const el=$('status');el.hidden=!text;el.textContent=text;el.className=type;}
@@ -70,7 +70,7 @@ function updateEditorSource(){const source=$('editor-source');source.replaceChil
 async function openEditor(item){
   current={item,bg:item.settings?.bg||'#fff'};$('caption').value=item.text||'';$('font-size').value=item.settings?.fontSize||48;$('font-size-value').textContent=$('font-size').value;$('layout').value=item.settings?.layout||'bottom';$('draw-ai').disabled=false;$('draw-ai').textContent='✳ 让 AI 重新画一张';$('draw-note').textContent='按这张图的情绪画一张新表情，约需 10–30 秒。';
   document.querySelectorAll('[data-bg]').forEach(x=>x.classList.toggle('selected',x.dataset.bg===(item.settings?.bg||'#ffffff')));
-  $('original-download').hidden=!item.animated;if(item.animated)$('original-download').href=`${item.originalUrl}&download=1`;
+  $('original-download').hidden=!item.animated;if(item.animated&&item.originalUrl)$('original-download').href=`${item.originalUrl}${item.originalUrl.includes('?')?'&':'?'}download=1`;
   $('editor-image').removeAttribute('src');updateEditorSource();$('editor').showModal();await renderEditor();
 }
 $('caption').oninput=renderEditor;$('layout').onchange=renderEditor;$('font-size').oninput=()=>{$('font-size-value').textContent=$('font-size').value;renderEditor();};
@@ -93,25 +93,78 @@ $('upload').onchange=async()=>{
   const url=URL.createObjectURL(file);try{const img=await loadImage(url);const scale=Math.min(1,1400/Math.max(img.width,img.height));const canvas=document.createElement('canvas');canvas.width=img.width*scale;canvas.height=img.height*scale;canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);const item={id:crypto.randomUUID(),text:$('prompt').value.trim().slice(0,60)||'此刻的我',image:canvas.toDataURL('image/jpeg',.88),source:'我的上传',mood:'smug',kind:'cat'};items=[item,...items.slice(0,5)];await renderGrid($('results'),items);await openEditor(item);}catch{toast('图片没有成功读取，请换一张试试');}finally{URL.revokeObjectURL(url);}
 };
 
-function openWarehouse(query){$('warehouse').hidden=false;$('search-query').value=query||$('search-query').value||'开心';$('warehouse').scrollIntoView({behavior:'smooth'});search(false);}
+function setActiveSourceTab(source){
+  searchSource=source;
+  document.querySelectorAll('#source-tabs [data-source]').forEach(btn=>btn.setAttribute('aria-selected',String(btn.dataset.source===source)));
+}
+function updateSourceCounts(counts){
+  if(!counts)return;
+  for(const key of ['all','cn','gif','global']){
+    const el=document.querySelector(`#source-tabs [data-count="${key}"]`);
+    if(el)el.textContent=typeof counts[key]==='number'?String(counts[key]):'';
+  }
+}
+function renderExpandedTerms(expandedTerms,aiExpanded){
+  const box=$('expanded-terms');
+  if(!box)return;
+  const zh=Array.isArray(expandedTerms?.zh)?expandedTerms.zh.slice(0,8):[];
+  const en=Array.isArray(expandedTerms?.en)?expandedTerms.en.slice(0,3):[];
+  const terms=[...zh,...en];
+  if(!terms.length){box.hidden=true;box.replaceChildren();return;}
+  const frag=document.createDocumentFragment();
+  frag.append(element('span','expanded-label',aiExpanded?'✳ AI 联想热词':'✳ 相关热词'));
+  for(const term of terms){
+    const btn=element('button','term-pill',term);
+    btn.type='button';
+    btn.onclick=()=>{$('search-query').value=term;setActiveSourceTab('all');search(false);};
+    frag.append(btn);
+  }
+  box.replaceChildren(frag);
+  box.hidden=false;
+}
+function openWarehouse(query){$('warehouse').hidden=false;$('search-query').value=query||$('search-query').value||'开心';setActiveSourceTab('all');$('warehouse').scrollIntoView({behavior:'smooth'});search(false);}
 $('open-gallery').onclick=()=>openWarehouse('开心');$('search-related').onclick=()=>openWarehouse($('prompt').value.trim()||'开心');
 $('open-saved').onclick=()=>{$('saved-section').hidden=false;renderSaved();$('saved-section').scrollIntoView({behavior:'smooth'});};
 $('about').onclick=()=>$('about-dialog').showModal();
 function archiveCard(item){
-  const data={id:`resource-${item.id}`,text:'',title:item.title,image:item.url,originalUrl:item.url,animated:item.animated,source:'ChineseBQB',sourceUrl:item.source,kind:'cat',mood:'happy'};
+  const origin=item.originUrl||item.source||'';
+  const sourceLabel=item.sourceName||'ChineseBQB';
+  const data={id:`resource-${item.id}`,text:'',title:item.title,image:item.url,originalUrl:item.url,animated:Boolean(item.animated),source:sourceLabel,sourceUrl:origin,kind:'cat',mood:'happy'};
   const article=element('article','meme-card');const picture=element('button','meme-picture');picture.type='button';picture.setAttribute('aria-label',`使用表情：${item.title}`);
-  const img=element('img');img.src=item.url;img.alt=item.title;img.loading='lazy';img.onerror=()=>{picture.replaceChildren(element('span','meme-error','素材暂时加载失败\n点击后重试'));};picture.append(img);picture.onclick=()=>openEditor(data);if(item.animated)picture.append(element('span','image-badge','GIF'));article.append(picture);
-  const tools=element('div','meme-card-tools');const label=element('span','meme-label',item.title);label.title=item.title;tools.append(label);const a=element('a','source-link','来源');a.href=item.source;a.target='_blank';a.rel='noopener noreferrer';tools.append(a);article.append(tools);return article;
+  const img=element('img');img.src=item.url;img.alt=item.title;img.loading='lazy';
+  img.onerror=()=>{
+    if(!img.dataset.retried){img.dataset.retried='1';setTimeout(()=>{img.src=`${item.url}${item.url.includes('?')?'&':'?'}r=1`;},350);return;}
+    picture.replaceChildren(element('span','meme-error','素材暂时加载失败\n点击后重试'));
+  };picture.append(img);picture.onclick=()=>openEditor(data);if(item.animated)picture.append(element('span','image-badge','GIF'));else if(item.sourceType==='global')picture.append(element('span','image-badge global-badge',sourceLabel==='justmeme.wtf'?'全球热梗':'Memegen'));article.append(picture);
+  const tools=element('div','meme-card-tools');const label=element('span','meme-label',item.title);label.title=item.title;tools.append(label);
+  if(origin){const a=element('a','source-link',sourceLabel);a.href=origin;a.target='_blank';a.rel='noopener noreferrer';tools.append(a);}
+  article.append(tools);return article;
 }
 async function search(more=false){
   const q=$('search-query').value.trim();if(!q){toast('写个关键词再找图吧');return;}
   const revision=++searchRevision;const offset=more?searchOffset:0;if(!more){searchQuery=q;searchOffset=0;}
-  $('search-status').textContent='正在仓库里翻翻找找…';$('load-more').disabled=true;
-  try{const response=await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}&offset=${offset}`,{signal:AbortSignal.timeout(15000)});if(!response.ok)throw new Error('图库暂时没接上');const data=await response.json();if(revision!==searchRevision)return;
-    const cards=data.items.map(archiveCard);if(more)$('archive-results').append(...cards);else $('archive-results').replaceChildren(...cards);searchOffset=offset+data.items.length;searchTotal=data.total;
-    $('search-status').textContent=data.total?`找到 ${data.total} 张相关表情，已展示 ${searchOffset} 张。`:'暂时没有匹配的素材。试试「无语」「开心」「猫」，或者回工坊生成一组。';$('load-more').hidden=searchOffset>=searchTotal;
+  $('search-status').textContent=more?'正在加载更多表情…':'正在多源图库里翻翻找找…';$('load-more').disabled=true;
+  try{
+    const response=await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}&offset=${offset}&source=${encodeURIComponent(searchSource)}`,{signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw new Error('图库暂时没接上');
+    const data=await response.json();if(revision!==searchRevision)return;
+    if(data.catalogCount&&$('archive-size'))$('archive-size').textContent=`${data.catalogCount.toLocaleString()}+ 索引 · 多源实时搜图`;
+    updateSourceCounts(data.counts);
+    renderExpandedTerms(data.expandedTerms,data.aiExpanded);
+    const cards=data.items.map(archiveCard);
+    if(more)$('archive-results').append(...cards);else $('archive-results').replaceChildren(...cards);
+    searchOffset=offset+data.items.length;searchTotal=data.total;
+    const sourceText={all:'全部来源',cn:'中文表情',gif:'动图 GIF',global:'全球梗图'}[searchSource]||'全部来源';
+    $('search-status').textContent=data.total?`[${sourceText}] 找到 ${data.total} 张相关表情，已展示 ${searchOffset} 张${data.aiExpanded?'（已启用 AI 双语扩词）':''}。`:`[${sourceText}] 暂时没有匹配的素材。可以切换来源标签，或试试「老板画饼」「无语」「CPU烧了」。`;
+    const remaining=Math.max(0,searchTotal-searchOffset);
+    $('load-more').textContent=remaining>0?`加载更多（还有 ${remaining} 张）↓`:'加载更多 ↓';
+    $('load-more').hidden=!data.hasMore;
   }catch(error){if(revision===searchRevision)$('search-status').textContent='图库暂时没接上，请稍后重试。';}finally{if(revision===searchRevision)$('load-more').disabled=false;}
 }
-$('search-form').onsubmit=e=>{e.preventDefault();search();};$('load-more').onclick=()=>search(true);
+document.querySelectorAll('#source-tabs [data-source]').forEach(btn=>btn.onclick=()=>{
+  setActiveSourceTab(btn.dataset.source);
+  if($('search-query').value.trim())search(false);
+});
+$('search-form').onsubmit=e=>{e.preventDefault();search(false);};$('load-more').onclick=()=>search(true);
 
 renderMeme($('hero-panda'),samples[0]);renderMeme($('hero-cat'),samples[1],{bg:'#fff9e8'});renderGrid($('results'),items);updateCount();
