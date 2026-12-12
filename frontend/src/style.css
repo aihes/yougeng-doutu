@@ -2711,3 +2711,124 @@ body:has(dialog[open]) {
   }
 }
 
+/* ==================== PROGRAMMATIC SEO LANDING ==================== */
+.seo-ai-h1 {
+  margin: 0;
+  font-size: clamp(20px, 2.3vw, 26px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.seo-faq-wrap {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.seo-faq-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.seo-faq-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.seo-tool-back {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--emerald);
+  text-decoration: none;
+}
+
+.seo-tool-back:hover {
+  text-decoration: underline;
+}
+
+.seo-faq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.seo-faq-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.seo-faq-q {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.35;
+}
+
+.seo-faq-a {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink2);
+  line-height: 1.55;
+}
+
+.seo-tools-links {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.seo-tool-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-decoration: none;
+  color: var(--ink);
+  min-width: 0;
+  transition: border-color 0.15s ease;
+}
+
+.seo-tool-chip:hover,
+.seo-tool-chip.active {
+  border-color: var(--emerald);
+}
+
+.seo-tool-chip-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.seo-tool-chip-path {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .seo-faq-grid,
+  .seo-tools-links {
+    grid-template-columns: 1fr;
+  }
+}
+

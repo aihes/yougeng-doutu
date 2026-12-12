@@ -35,6 +35,12 @@ import {
   arrayBufferToBase64,
   remixMemeWithGemini,
 } from './gemini.js';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  getMemeToolByPath,
+  injectSeoHead,
+} from './seo-tools.js';
 
 export {
   validateProxyUrl,
@@ -990,6 +996,50 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path === '/robots.txt' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(request.method === 'HEAD' ? null : buildRobotsTxt(), {
+        status: 200,
+        headers: {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'public, max-age=3600',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    }
+
+    if (path === '/sitemap.xml' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(request.method === 'HEAD' ? null : buildSitemapXml(), {
+        status: 200,
+        headers: {
+          'content-type': 'application/xml; charset=utf-8',
+          'cache-control': 'public, max-age=3600',
+          'x-content-type-options': 'nosniff',
+        },
+      });
+    }
+
+    const seoTool = getMemeToolByPath(path);
+    if (seoTool && (request.method === 'GET' || request.method === 'HEAD')) {
+      if (!env?.ASSETS) {
+        return new Response('Assets binding unavailable', { status: 500 });
+      }
+      const baseRes = await env.ASSETS.fetch(new Request(new URL('/', request.url), { method: 'GET' }));
+      if (!baseRes.ok) return baseRes;
+      const baseHtml = await baseRes.text();
+      const html = injectSeoHead(baseHtml, seoTool);
+      const headers = new Headers(baseRes.headers);
+      headers.set('content-type', 'text/html; charset=utf-8');
+      headers.set('cache-control', 'public, max-age=300');
+      headers.set('x-content-type-options', 'nosniff');
+      headers.set('referrer-policy', 'strict-origin-when-cross-origin');
+      headers.delete('content-length');
+      return new Response(request.method === 'HEAD' ? null : html, {
+        status: 200,
+        headers,
+      });
+    }
+
     if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
 
     if (path === '/api/health') {

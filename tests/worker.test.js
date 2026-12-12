@@ -718,3 +718,45 @@ test('/api/generate supports English captions & fallback when lang=en', async ()
   assert(res.items.every((x) => !/[\u4e00-\u9fff]/.test(x.text)));
   assert(res.notice && !/[\u4e00-\u9fff]/.test(res.notice));
 });
+
+test('Worker serves /robots.txt, /sitemap.xml, and 2 English-first SEO /tools/* routes with canonical + JSON-LD', async () => {
+  const robotsRes = await worker.fetch(new Request('https://meme.aihes.dev/robots.txt'), {});
+  assert.equal(robotsRes.status, 200);
+  const robotsTxt = await robotsRes.text();
+  assert.ok(robotsTxt.includes('Sitemap: https://meme.aihes.dev/sitemap.xml'));
+
+  const sitemapRes = await worker.fetch(new Request('https://meme.aihes.dev/sitemap.xml'), {});
+  assert.equal(sitemapRes.status, 200);
+  const sitemapXml = await sitemapRes.text();
+  const expectedPaths = [
+    '/tools/transparent-discord-sticker-maker',
+    '/tools/ai-meme-remix-generator',
+  ];
+  assert.ok(sitemapXml.includes('<loc>https://meme.aihes.dev/</loc>'));
+  for (const p of expectedPaths) {
+    assert.ok(sitemapXml.includes(`<loc>https://meme.aihes.dev${p}</loc>`));
+  }
+
+  const baseHtml = fs.readFileSync(path.resolve(__dirname, '../frontend/index.html'), 'utf8');
+  const mockEnv = {
+    ASSETS: {
+      async fetch() {
+        return new Response(baseHtml, {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      },
+    },
+  };
+
+  for (const p of expectedPaths) {
+    const res = await worker.fetch(new Request(`https://meme.aihes.dev${p}`), mockEnv);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes(`<link rel="canonical" href="https://meme.aihes.dev${p}"/>`), `canonical for ${p}`);
+    assert.ok(html.includes('application/ld+json'), `json-ld for ${p}`);
+    assert.ok(html.includes('"@type":"SoftwareApplication"'), `SoftwareApplication for ${p}`);
+    assert.ok(html.includes('"@type":"FAQPage"'), `FAQPage for ${p}`);
+    assert.ok(html.includes('data-seo-tool='), `data-seo-tool attribute for ${p}`);
+  }
+});

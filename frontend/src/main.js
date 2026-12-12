@@ -14,6 +14,10 @@ import {
   SAMPLE_MEMES,
   localizeSourceLabel,
 } from './i18n.js';
+import { MEME_SEO_TOOLS, getMemeToolByPath } from '../../worker/seo-tools.js';
+
+const ACTIVE_SEO_TOOL =
+  typeof window !== 'undefined' ? getMemeToolByPath(window.location.pathname) : null;
 
 const $ = (id) => document.getElementById(id);
 
@@ -23,7 +27,7 @@ const HEART_FILLED_SVG =
   '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>';
 
 // ==================== I18N STATE ====================
-let currentLang = resolveInitialLang();
+let currentLang = ACTIVE_SEO_TOOL ? 'en' : resolveInitialLang();
 let lastCatalogCount = 11265;
 
 function t(key, ...args) {
@@ -2136,9 +2140,9 @@ function applyLanguage(nextLang, { reloadDynamic = false } = {}) {
   persistLang(currentLang);
 
   document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
-  document.title = t('pageTitle');
+  document.title = ACTIVE_SEO_TOOL ? ACTIVE_SEO_TOOL.title : t('pageTitle');
   const descMeta = $('meta-description');
-  if (descMeta) descMeta.setAttribute('content', t('pageDesc'));
+  if (descMeta) descMeta.setAttribute('content', ACTIVE_SEO_TOOL ? ACTIVE_SEO_TOOL.description : t('pageDesc'));
 
   document.querySelectorAll('[data-i18n]').forEach((node) => {
     const key = node.dataset.i18n;
@@ -2219,6 +2223,64 @@ function applyLanguage(nextLang, { reloadDynamic = false } = {}) {
     }
     loadTrending(trendingSeed);
   }
+  applySeoToolPresentation();
+}
+
+function applySeoToolPresentation() {
+  if (!ACTIVE_SEO_TOOL) return;
+  const headerBlock = document.querySelector('#view-ai .panel-header > div:first-child');
+  if (headerBlock) {
+    let h1 = headerBlock.querySelector('h1.seo-ai-h1');
+    const oldH2 = headerBlock.querySelector('h2');
+    if (!h1) {
+      h1 = document.createElement('h1');
+      h1.className = 'seo-ai-h1';
+      if (oldH2) oldH2.replaceWith(h1);
+      else headerBlock.prepend(h1);
+    }
+    h1.textContent = `${ACTIVE_SEO_TOOL.h1} `;
+    const badge = document.createElement('span');
+    badge.className = 'sub-tag';
+    badge.textContent = 'Nano Banana 3';
+    h1.append(badge);
+
+    const sub = headerBlock.querySelector('p');
+    if (sub) sub.textContent = ACTIVE_SEO_TOOL.subtitle;
+  }
+
+  if (ACTIVE_SEO_TOOL.preset?.promptPlaceholder && $('remix-prompt')) {
+    $('remix-prompt').setAttribute('placeholder', ACTIVE_SEO_TOOL.preset.promptPlaceholder);
+  }
+
+  const faqWrap = $('ai-seo-faq');
+  if (faqWrap) {
+    faqWrap.hidden = false;
+    faqWrap.replaceChildren();
+
+    const head = el('div', 'seo-faq-head');
+    const title = el('h2', 'seo-faq-title', `FAQ — ${ACTIVE_SEO_TOOL.shortLabel}`);
+    title.id = 'ai-seo-faq-title';
+    const backLink = el('a', 'seo-tool-back', '← Explore Full Meme Search & Emoji Mix');
+    backLink.href = '/';
+    head.append(title, backLink);
+
+    const grid = el('div', 'seo-faq-grid');
+    for (const item of ACTIVE_SEO_TOOL.faqs) {
+      const card = el('article', 'seo-faq-card');
+      card.append(el('h3', 'seo-faq-q', item.q), el('p', 'seo-faq-a', item.a));
+      grid.append(card);
+    }
+
+    const linksRow = el('div', 'seo-tools-links');
+    for (const tool of MEME_SEO_TOOLS) {
+      const a = el('a', `seo-tool-chip${tool.slug === ACTIVE_SEO_TOOL.slug ? ' active' : ''}`);
+      a.href = tool.path;
+      a.append(el('span', 'seo-tool-chip-title', tool.shortLabel), el('span', 'seo-tool-chip-path', tool.path));
+      linksRow.append(a);
+    }
+
+    faqWrap.append(head, grid, linksRow);
+  }
 }
 
 $('lang-toggle').onclick = () => {
@@ -2230,5 +2292,13 @@ $('lang-toggle').onclick = () => {
 // ==================== BOOT ====================
 applyLanguage(currentLang, { reloadDynamic: false });
 updateSavedCount();
+if (ACTIVE_SEO_TOOL) {
+  switchView(ACTIVE_SEO_TOOL.preset?.view || 'ai');
+  switchAiSubtab(ACTIVE_SEO_TOOL.preset?.subtab || 'remix');
+  if ($('remix-transparent')) {
+    $('remix-transparent').checked = Boolean(ACTIVE_SEO_TOOL.preset?.transparentSticker);
+    updateRemixSubmitLabel();
+  }
+}
 loadTrending(trendingSeed);
 fetchBillingMe().then(() => handleCheckoutReturn());
