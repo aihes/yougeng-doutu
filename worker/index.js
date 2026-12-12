@@ -11,6 +11,29 @@ import {
   fetchMemeApiTrending,
   expandQueryWithAI,
 } from './providers.js';
+import {
+  BILLING_PACKS,
+  USER_DAILY_LIMIT,
+  getSessionUser,
+  buildClearSsoSessionCookie,
+  getUtcDateString,
+  isOwnerEmail,
+  ensureWallet,
+  deductCreditForRemix,
+  refundCreditForRemix,
+  verifyStripeWebhookSignature,
+  createStripeCheckoutSession,
+  fetchStripeCheckoutSession,
+  fulfillStripeCheckoutSession,
+} from './billing.js';
+import {
+  GEMINI_MODEL,
+  MAX_REMIX_IMAGE_BYTES,
+  validateRemixInput,
+  parseBase64Image,
+  arrayBufferToBase64,
+  remixMemeWithGemini,
+} from './gemini.js';
 
 export {
   validateProxyUrl,
@@ -526,19 +549,16 @@ const json = (data, status = 200, headers = {}) =>
     },
   });
 
-async function body(request) {
-  if (!request.headers.get('content-type')?.includes('application/json')) {
-    throw new Error('请发送 JSON 内容');
-  }
+async function readRawBody(request, maxBytes) {
   const reader = request.body?.getReader();
-  if (!reader) throw new Error('请输入内容');
+  if (!reader) return new Uint8Array(0);
   let size = 0;
   const chunks = [];
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > 8192) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new Error('内容太长了，请精简后再试');
     }
@@ -550,11 +570,123 @@ async function body(request) {
     bytes.set(part, start);
     start += part.length;
   }
+  return bytes;
+}
+
+async function readJsonBody(request, maxBytes = 8192) {
+  if (!request.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('请发送 JSON 内容');
+  }
+  const bytes = await readRawBody(request, maxBytes);
+  if (!bytes.length) throw new Error('请输入内容');
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new Error('内容格式有误');
   }
+}
+
+async function body(request) {
+  return readJsonBody(request, 8192);
+}
+
+async function fetchImageAsBase64(upstream, validateRedirectFn, fallbackUpstream = null) {
+  let remote;
+  try {
+    remote = await fetchValidatedImage(upstream, validateRedirectFn, fallbackUpstream);
+  } catch (err) {
+    if (err.message === 'blocked redirect host') {
+      throw new Error('不允许读取该图片地址');
+    }
+    throw new Error('参考图加载失败，请换一张图或直接本地上传');
+  }
+  const rawCt = (remote.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  const mimeType = rawCt === 'image/jpg' ? 'image/jpeg' : rawCt;
+  if (!remote.ok || !mimeType.startsWith('image/')) {
+    throw new Error('参考图不可用，请换一张图片');
+  }
+  const cl = Number(remote.headers.get('content-length') || 0);
+  if (cl > MAX_REMIX_IMAGE_BYTES) {
+    throw new Error('参考图片请小于 4 MB');
+  }
+  const reader = remote.body?.getReader();
+  if (!reader) throw new Error('参考图内容为空');
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_REMIX_IMAGE_BYTES) {
+      await reader.cancel();
+      throw new Error('参考图片请小于 4 MB');
+    }
+    chunks.push(value);
+  }
+  if (!total) throw new Error('参考图内容为空');
+  const merged = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    merged.set(c, pos);
+    pos += c.byteLength;
+  }
+  return {
+    mimeType,
+    base64: arrayBufferToBase64(merged),
+    bytes: total,
+  };
+}
+
+async function resolveSourceImageForRemix(imageUrl, imageBase64) {
+  if (imageBase64) {
+    return parseBase64Image(imageBase64);
+  }
+  if (!imageUrl) return null;
+
+  // Allow relative internal endpoints from our own meme cards (safely resolved to allowlisted upstreams)
+  if (imageUrl.startsWith('/api/resource?')) {
+    const parsed = new URL(imageUrl, 'https://meme.aihes.dev');
+    const id = parsed.searchParams.get('id');
+    if (!/^\d+$/.test(id || '')) throw new Error('无效的素材 ID');
+    const entry = CATALOG_INDEX[Number(id)];
+    if (!entry) throw new Error('找不到这张参考素材');
+    const repo = REPO_SOURCES[entry.s] || REPO_SOURCES[0];
+    const encodedPath = encodeRepoPath(entry.p);
+    return fetchImageAsBase64(
+      `${repo.rawBase}${encodedPath}`,
+      (nextUrl) => {
+        try {
+          const u = new URL(nextUrl);
+          return u.protocol === 'https:' && ['raw.githubusercontent.com', 'cdn.jsdelivr.net'].includes(u.hostname)
+            ? u.toString()
+            : null;
+        } catch {
+          return null;
+        }
+      },
+      `${repo.cdnBase}${encodedPath}`
+    );
+  }
+
+  if (imageUrl.startsWith('/api/template?')) {
+    const parsed = new URL(imageUrl, 'https://meme.aihes.dev');
+    const id = parsed.searchParams.get('id');
+    if (!id || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(id)) throw new Error('无效的模板 ID');
+    return fetchImageAsBase64(`https://api.memegen.link/images/${id}.png`, validateProxyUrl);
+  }
+
+  if (imageUrl.startsWith('/api/proxy?')) {
+    const parsed = new URL(imageUrl, 'https://meme.aihes.dev');
+    const safeUrl = validateProxyUrl(parsed.searchParams.get('url'));
+    if (!safeUrl) throw new Error('不允许读取该图片地址');
+    return fetchImageAsBase64(safeUrl, validateProxyUrl);
+  }
+
+  const safeDirect = validateProxyUrl(imageUrl);
+  if (!safeDirect) {
+    throw new Error('不允许读取该图片地址，请上传本地图片或从本站卡片选择');
+  }
+  return fetchImageAsBase64(safeDirect, validateProxyUrl);
 }
 
 async function limited(binding, key) {
@@ -757,7 +889,298 @@ export default {
         },
         textModel: TEXT_MODEL,
         imageModel: IMAGE_MODEL,
+        aiRemixModel: GEMINI_MODEL,
+        billingDb: Boolean(env?.BILLING_DB),
+        ssoConfigured: Boolean(env?.AIHES_SESSION_SECRET),
+        geminiConfigured: Boolean(env?.GEMINI_API_KEY),
+        stripeConfigured: Boolean(env?.STRIPE_SECRET_KEY && env?.STRIPE_WEBHOOK_SECRET),
       });
+    }
+
+    if (request.method === 'GET' && path === '/api/billing/me') {
+      const user = await getSessionUser(request, env);
+      if (!user) {
+        return json({
+          authenticated: false,
+          email: null,
+          name: null,
+          picture: null,
+          credits: 0,
+          dailyUsed: 0,
+          dailyLimit: USER_DAILY_LIMIT,
+          isOwner: false,
+          packs: BILLING_PACKS,
+        });
+      }
+      if (!env?.BILLING_DB) {
+        return json({ error: '计费数据库暂未就绪' }, 503);
+      }
+      try {
+        const wallet = await ensureWallet(env.BILLING_DB, user.email);
+        const today = getUtcDateString();
+        const owner = isOwnerEmail(user.email, env);
+        return json({
+          authenticated: true,
+          email: user.email,
+          name: user.name || user.email.split('@')[0],
+          picture: user.picture || '',
+          credits: Number(wallet?.credits || 0),
+          totalPurchased: Number(wallet?.total_purchased || 0),
+          totalSpent: Number(wallet?.total_spent || 0),
+          dailyUsed: wallet?.daily_date === today ? Number(wallet.daily_used || 0) : 0,
+          dailyLimit: owner ? null : USER_DAILY_LIMIT,
+          isOwner: owner,
+          packs: BILLING_PACKS,
+        });
+      } catch (err) {
+        console.error('billing/me failed', err.message);
+        return json({ error: '读取账户点数失败，请稍后重试' }, 500);
+      }
+    }
+
+    if (request.method === 'POST' && path === '/api/auth/logout') {
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) {
+        return json({ error: '请从有梗网页发起请求' }, 403);
+      }
+      return json(
+        { ok: true },
+        200,
+        { 'Set-Cookie': buildClearSsoSessionCookie() }
+      );
+    }
+
+    if (path === '/api/billing/checkout') {
+      if (request.method !== 'POST') {
+        return json({ error: '请使用 POST 请求' }, 405, { Allow: 'POST' });
+      }
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) {
+        return json({ error: '请从有梗网页发起请求' }, 403);
+      }
+      const user = await getSessionUser(request, env);
+      if (!user) {
+        return json({ ok: false, error: 'AUTH_REQUIRED', message: '请先登录后再充值' }, 401);
+      }
+      let payload;
+      try {
+        payload = await readJsonBody(request, 4096);
+      } catch (err) {
+        return json({ ok: false, error: err.message }, 400);
+      }
+      try {
+        const session = await createStripeCheckoutSession(env, { user, packId: payload?.packId });
+        return json({
+          ok: true,
+          url: session.url,
+          sessionId: session.id,
+          pack: session.pack,
+        });
+      } catch (err) {
+        console.error('checkout failed', err.message);
+        return json({ ok: false, error: err.message || '创建支付会话失败' }, 400);
+      }
+    }
+
+    if (request.method === 'GET' && path === '/api/billing/verify') {
+      const user = await getSessionUser(request, env);
+      if (!user) {
+        return json({ ok: false, error: 'AUTH_REQUIRED', message: '请先登录后核验订单' }, 401);
+      }
+      if (!env?.BILLING_DB) {
+        return json({ ok: false, error: '计费数据库暂未就绪' }, 503);
+      }
+      const sessionId = (url.searchParams.get('session_id') || '').trim();
+      if (!sessionId) {
+        return json({ ok: false, error: '缺少 session_id' }, 400);
+      }
+      try {
+        const session = await fetchStripeCheckoutSession(env, sessionId);
+        const result = await fulfillStripeCheckoutSession(env.BILLING_DB, session, {
+          expectedEmail: user.email,
+        });
+        if (!result.ok) {
+          const status = result.reason === 'email_mismatch' ? 403 : 400;
+          return json({ ok: false, error: result.reason, paid: session.payment_status === 'paid' }, status);
+        }
+        return json({
+          ok: true,
+          paid: true,
+          fulfilled: result.fulfilled,
+          alreadyFulfilled: result.alreadyFulfilled,
+          creditsAdded: result.creditsAdded,
+          credits: result.credits,
+        });
+      } catch (err) {
+        console.error('verify failed', err.message);
+        return json({ ok: false, error: err.message || '订单核验失败' }, 400);
+      }
+    }
+
+    if (path === '/api/stripe/webhook') {
+      if (request.method !== 'POST') {
+        return json({ error: '请使用 POST 请求' }, 405, { Allow: 'POST' });
+      }
+      if (!env?.STRIPE_WEBHOOK_SECRET || !env?.BILLING_DB) {
+        return json({ error: 'Webhook 未配置' }, 503);
+      }
+      let rawBody;
+      try {
+        const rawBytes = await readRawBody(request, 262144);
+        rawBody = new TextDecoder().decode(rawBytes);
+      } catch (err) {
+        return json({ error: err.message }, 400);
+      }
+      const sigHeader = request.headers.get('stripe-signature') || '';
+      const verified = await verifyStripeWebhookSignature(rawBody, sigHeader, env.STRIPE_WEBHOOK_SECRET);
+      if (!verified.valid) {
+        return json({ error: 'Invalid Stripe signature', reason: verified.reason }, 400);
+      }
+
+      let event;
+      try {
+        event = JSON.parse(rawBody);
+      } catch {
+        return json({ error: 'Invalid JSON payload' }, 400);
+      }
+
+      if (event?.type === 'checkout.session.completed') {
+        const session = event?.data?.object;
+        if (session?.payment_status === 'paid' && session?.metadata?.app === 'meme') {
+          try {
+            const fulfillment = await fulfillStripeCheckoutSession(env.BILLING_DB, session);
+            return json({ received: true, handled: true, ...fulfillment });
+          } catch (err) {
+            console.error('webhook fulfillment error', err.message);
+            return json({ error: 'Fulfillment failed' }, 500);
+          }
+        }
+      }
+
+      return json({ received: true, handled: false });
+    }
+
+    if (path === '/api/ai/remix') {
+      if (request.method !== 'POST') {
+        return json({ error: '请使用 POST 请求' }, 405, { Allow: 'POST' });
+      }
+      const origin = request.headers.get('origin');
+      if (origin && origin !== url.origin) {
+        return json({ error: '请从有梗网页发起请求' }, 403);
+      }
+      const user = await getSessionUser(request, env);
+      if (!user) {
+        return json(
+          {
+            ok: false,
+            error: 'AUTH_REQUIRED',
+            message: '请先登录后使用 AI 改梗（首次登录送 2 次免费体验）',
+          },
+          401
+        );
+      }
+      if (!env?.BILLING_DB) {
+        return json({ ok: false, error: 'BILLING_UNAVAILABLE', message: '计费服务暂未就绪' }, 503);
+      }
+
+      let rawInput;
+      try {
+        // Allow up to ~6.2 MB JSON body to fit 4 MB base64 image + prompt
+        rawInput = await readJsonBody(request, 6_500_000);
+      } catch (err) {
+        return json({ ok: false, error: 'INVALID_BODY', message: err.message }, 400);
+      }
+
+      const validated = validateRemixInput(rawInput);
+      if (!validated.ok) {
+        return json({ ok: false, error: 'INVALID_INPUT', message: validated.error }, 400);
+      }
+
+      // Resolve & validate reference image BEFORE deducting credit
+      let sourceImage = null;
+      try {
+        sourceImage = await resolveSourceImageForRemix(validated.imageUrl, validated.imageBase64);
+      } catch (err) {
+        return json({ ok: false, error: 'INVALID_IMAGE', message: err.message }, 400);
+      }
+
+      const owner = isOwnerEmail(user.email, env);
+      const deduct = await deductCreditForRemix(env.BILLING_DB, user.email, {
+        isOwner: owner,
+        model: GEMINI_MODEL,
+        meta: {
+          transparentSticker: validated.transparentSticker,
+          hasSourceImage: Boolean(sourceImage),
+        },
+      });
+
+      if (!deduct.ok) {
+        if (deduct.error === 'INSUFFICIENT_CREDITS') {
+          return json(
+            {
+              ok: false,
+              error: 'INSUFFICIENT_CREDITS',
+              message: '当前点数不足，充值点数包后可继续使用 AI 改梗与透明贴纸。',
+              credits: deduct.credits,
+              dailyUsed: deduct.dailyUsed,
+            },
+            402
+          );
+        }
+        return json(
+          {
+            ok: false,
+            error: deduct.error,
+            message:
+              deduct.error === 'GLOBAL_DAILY_LIMIT_REACHED'
+                ? '今日全站 AI 改梗额度已满，请明天再来。'
+                : '今日个人 AI 改梗次数已达上限（50 次/天），请明天再来。',
+            credits: deduct.credits,
+            dailyUsed: deduct.dailyUsed,
+          },
+          429
+        );
+      }
+
+      try {
+        const result = await remixMemeWithGemini(env, {
+          prompt: validated.prompt,
+          transparentSticker: validated.transparentSticker,
+          sourceImage,
+        });
+        return json({
+          ok: true,
+          imageDataUrl: result.imageDataUrl,
+          mimeType: result.mimeType,
+          captionText: result.captionText,
+          credits: deduct.credits,
+          dailyUsed: deduct.dailyUsed,
+          model: result.model,
+          transparentSticker: validated.transparentSticker,
+        });
+      } catch (err) {
+        console.error('ai/remix upstream failed', err.code || err.name, err.upstreamStatus || '');
+        const refund = await refundCreditForRemix(env.BILLING_DB, user.email, {
+          model: GEMINI_MODEL,
+          meta: {
+            code: err.code || 'UPSTREAM_ERROR',
+            upstreamStatus: err.upstreamStatus ?? null,
+          },
+        });
+        return json(
+          {
+            ok: false,
+            error: 'AI_SERVICE_UNAVAILABLE',
+            code: err.code || 'UPSTREAM_ERROR',
+            message:
+              err.message || 'AI 改梗服务暂时不可用，已自动退还 1 点（未扣费），请稍后重试。',
+            refunded: refund.refunded,
+            credits: refund.credits,
+            dailyUsed: refund.dailyUsed,
+          },
+          503
+        );
+      }
     }
 
     if (request.method === 'GET' && path === '/api/trending') {

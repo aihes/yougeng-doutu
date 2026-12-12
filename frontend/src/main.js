@@ -46,6 +46,23 @@ let trendingRevision = 0;
 let ekLeft = emojiKitchen.presets[0]?.left ?? 3;
 let ekRight = emojiKitchen.presets[0]?.right ?? 14;
 
+let aiSubtab = 'remix';
+let authState = {
+  authenticated: false,
+  email: null,
+  name: null,
+  picture: null,
+  credits: 0,
+  dailyUsed: 0,
+  dailyLimit: 50,
+  isOwner: false,
+  packs: [],
+};
+let remixRef = null; // { imageUrl?, imageBase64?, previewUrl, title, source }
+let remixBusy = false;
+let currentRemixResult = null; // { imageDataUrl, mimeType, prompt, transparentSticker, captionText }
+let remixHistory = [];
+
 let toastTimer;
 let saved = [];
 try {
@@ -337,6 +354,21 @@ function createMediaCard(rawItem) {
   actions.append(favBtn);
 
   card.append(actions);
+
+  const remixRow = el('div', 'card-remix-row');
+  const remixBtn = el('button', 'act-remix-btn', '✨ AI 改梗');
+  remixBtn.type = 'button';
+  remixBtn.title = '用 Nano Banana 3 图生图改梗或一键做透明贴纸';
+  remixBtn.onclick = () =>
+    openInRemixStudio({
+      url: imageUrl,
+      title,
+      source: sourceLabel,
+      animated,
+    });
+  remixRow.append(remixBtn);
+  card.append(remixRow);
+
   return card;
 }
 
@@ -568,10 +600,22 @@ document.querySelectorAll('#source-tabs [data-source]').forEach((btn) => {
 $('handoff-to-ai').onclick = () => {
   const q = searchQuery || $('search-query').value.trim();
   switchView('ai');
+  switchAiSubtab('caption');
   if (q) {
     $('prompt').value = q;
     $('prompt').dispatchEvent(new Event('input'));
     generate();
+  }
+};
+
+$('handoff-to-remix').onclick = () => {
+  const q = searchQuery || $('search-query').value.trim();
+  switchView('ai');
+  switchAiSubtab('remix');
+  if (q) {
+    $('remix-prompt').value = q;
+    $('remix-prompt').dispatchEvent(new Event('input'));
+    $('remix-prompt').focus();
   }
 };
 
@@ -658,6 +702,30 @@ async function createCanvasCard(item) {
   actions.append(favBtn);
 
   card.append(actions);
+
+  const remixRow = el('div', 'card-remix-row');
+  const remixBtn = el('button', 'act-remix-btn', '✨ AI 改梗');
+  remixBtn.type = 'button';
+  remixBtn.title = '以此图进入 AI 改梗 / 透明贴纸工坊';
+  remixBtn.onclick = async () => {
+    try {
+      await renderMeme(canvas, item, item.settings);
+      const dataUrl = canvas.toDataURL('image/png');
+      openInRemixStudio({
+        dataUrl,
+        title: (item.text || item.title || '原创斗图').replace(/\n/g, ' '),
+        source: item.source || '原创模板',
+      });
+    } catch {
+      openInRemixStudio({
+        url: item.image || null,
+        title: (item.text || item.title || '原创斗图').replace(/\n/g, ' '),
+        source: item.source || '原创模板',
+      });
+    }
+  };
+  remixRow.append(remixBtn);
+  card.append(remixRow);
 
   renderMeme(canvas, item, item.settings).catch(async () => {
     if (item.source === '经典梗图') {
@@ -1204,8 +1272,724 @@ document.querySelectorAll('dialog').forEach((dialog) => {
   });
 });
 
+$('editor-send-remix').onclick = () => {
+  if (!currentEditor) return;
+  const title = (currentEditor.item.text || currentEditor.item.title || '编辑中的斗图').replace(/\n/g, ' ');
+  const dataUrl = $('editor-canvas')?.toDataURL?.('image/png') || currentEditor.item.image;
+  $('editor').close();
+  openInRemixStudio({
+    dataUrl: dataUrl && dataUrl.startsWith('data:') ? dataUrl : null,
+    url: dataUrl && !dataUrl.startsWith('data:') ? dataUrl : null,
+    title,
+    source: currentEditor.item.source || '配字编辑器',
+  });
+};
+
+// ==================== ANALYTICS + SSO + BILLING ====================
+function identifyUser(user) {
+  const payload = user?.email
+    ? { email: user.email, name: user.name || '', loggedIn: true }
+    : { loggedIn: false };
+  const fire = () => {
+    if (typeof window.aihesIdentify === 'function') {
+      try {
+        window.aihesIdentify(payload);
+      } catch {
+        // ignore telemetry errors
+      }
+      return true;
+    }
+    return false;
+  };
+  if (!fire()) {
+    setTimeout(fire, 600);
+    setTimeout(fire, 2000);
+  }
+}
+
+function trackEvent(name, props = {}) {
+  if (typeof window.aihesTrack === 'function') {
+    try {
+      window.aihesTrack(name, props);
+    } catch {
+      // ignore telemetry errors
+    }
+  }
+}
+
+function renderAuthUI() {
+  const loginBtn = $('auth-login-btn');
+  const accountPill = $('auth-account-pill');
+  const avatarEl = $('header-avatar');
+  const headerCredits = $('header-credits');
+  const remixHeaderCreditsText = $('remix-header-credits-text');
+  const remixCostText = $('remix-cost-text');
+  const remixCostAction = $('remix-cost-action');
+  const pricingUserInfo = $('pricing-user-info');
+  const pricingCredits = $('pricing-credits');
+
+  if (authState.authenticated && authState.email) {
+    loginBtn.hidden = true;
+    accountPill.hidden = false;
+
+    if (authState.picture && /^https:\/\/lh3\.googleusercontent\.com\//.test(authState.picture)) {
+      const img = el('img');
+      img.src = authState.picture;
+      img.alt = authState.name || authState.email;
+      img.referrerPolicy = 'no-referrer';
+      avatarEl.replaceChildren(img);
+    } else {
+      const initial = (authState.name || authState.email || 'U').trim().charAt(0).toUpperCase();
+      avatarEl.textContent = initial;
+    }
+    avatarEl.title = authState.email;
+
+    headerCredits.textContent = String(authState.credits);
+    remixHeaderCreditsText.textContent = `当前余额 ⚡ ${authState.credits} 点`;
+    remixCostText.textContent = `消耗 1 点 · 剩余 ${authState.credits} 点`;
+    remixCostAction.textContent = authState.credits > 0 ? '充值点数' : '立即充值';
+    pricingUserInfo.textContent = `当前账号：${authState.email}`;
+    pricingCredits.textContent = String(authState.credits);
+  } else {
+    loginBtn.hidden = false;
+    accountPill.hidden = true;
+    remixHeaderCreditsText.textContent = '登录送 2 次免费体验';
+    remixCostText.textContent = '消耗 1 点 · 登录即送 2 次免费体验';
+    remixCostAction.textContent = '立即登录';
+    pricingUserInfo.textContent = '未登录 · 首次登录自动赠送 2 次免费 AI 改梗';
+    pricingCredits.textContent = '0';
+  }
+}
+
+async function fetchBillingMe() {
+  try {
+    const res = await fetch('/api/billing/me', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return authState;
+    const data = await res.json();
+    authState = {
+      authenticated: Boolean(data.authenticated),
+      email: data.email || null,
+      name: data.name || null,
+      picture: data.picture || null,
+      credits: Number(data.credits || 0),
+      dailyUsed: Number(data.dailyUsed || 0),
+      dailyLimit: data.dailyLimit ?? 50,
+      isOwner: Boolean(data.isOwner),
+      packs: Array.isArray(data.packs) ? data.packs : [],
+    };
+    renderAuthUI();
+    if (authState.authenticated) {
+      identifyUser(authState);
+    }
+  } catch {
+    renderAuthUI();
+  }
+  return authState;
+}
+
+function openAihesLogin(opts = {}) {
+  trackEvent('sso_login_open', { source: opts.source || 'header' });
+  const returnTo = window.location.href;
+  if (window.AihesAuth && typeof window.AihesAuth.openLoginModal === 'function') {
+    window.AihesAuth.openLoginModal({
+      app: 'meme',
+      appName: '有梗 · 斗图工坊',
+      lang: 'zh',
+      title: opts.title || '登录有梗，领取 2 次免费 AI 改梗',
+      subtitle: opts.subtitle || '一个 aihes.dev 账号畅通全站 · 支持 Google 一键登录或邮箱验证码',
+      returnTo,
+      onAuthenticated: () => {
+        fetchBillingMe().then(() => {
+          toast('登录成功！已同步你的 AI 改梗点数 ⚡');
+        });
+      },
+    });
+    return;
+  }
+  window.location.assign(`https://auth.aihes.dev/login?next=${encodeURIComponent(returnTo)}`);
+}
+
+async function handleLogout() {
+  trackEvent('sso_logout');
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch {
+    // ignore
+  }
+  try {
+    if (window.AihesAuth && typeof window.AihesAuth.logout === 'function') {
+      await window.AihesAuth.logout({ reload: false });
+    }
+  } catch {
+    // ignore
+  }
+  authState = {
+    authenticated: false,
+    email: null,
+    name: null,
+    picture: null,
+    credits: 0,
+    dailyUsed: 0,
+    dailyLimit: 50,
+    isOwner: false,
+    packs: authState.packs,
+  };
+  renderAuthUI();
+  identifyUser(null);
+  toast('已退出登录');
+}
+
+function openPricingDialog(errorNotice = '') {
+  renderAuthUI();
+  const errEl = $('pricing-error');
+  errEl.hidden = !errorNotice;
+  errEl.textContent = errorNotice;
+  $('pricing-dialog').showModal();
+  trackEvent('pricing_modal_open', { authenticated: authState.authenticated, credits: authState.credits });
+}
+
+async function startStripeCheckout(packId, triggerBtn) {
+  const errEl = $('pricing-error');
+  errEl.hidden = true;
+  if (!authState.authenticated) {
+    $('pricing-dialog').close();
+    openAihesLogin({
+      source: 'pricing',
+      title: '先登录再充值点数',
+      subtitle: '登录后点数绑定到你的账号，首次登录还免费送 2 次 AI 改梗',
+    });
+    return;
+  }
+  const origText = triggerBtn?.textContent || '';
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = '正在前往 Stripe 收银台…';
+  }
+  trackEvent('checkout_start', { packId });
+  try {
+    const res = await fetch('/api/billing/checkout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packId }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await res.json();
+    if (res.status === 401 || data?.error === 'AUTH_REQUIRED') {
+      $('pricing-dialog').close();
+      openAihesLogin({ source: 'checkout_401' });
+      return;
+    }
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || '创建支付会话失败，请稍后重试');
+    }
+    window.location.assign(data.url);
+  } catch (err) {
+    errEl.textContent = err.message || '暂时无法打开收银台，请稍后重试';
+    errEl.hidden = false;
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = origText;
+    }
+  }
+}
+
+async function handleCheckoutReturn() {
+  const params = new URLSearchParams(window.location.search);
+  const status = params.get('checkout');
+  const sessionId = params.get('session_id');
+  if (!status) return;
+
+  const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+  window.history.replaceState({}, '', cleanUrl);
+
+  if (status === 'cancel') {
+    toast('已取消本次充值，随时可再次购买');
+    return;
+  }
+
+  if (status === 'success' && sessionId) {
+    const banner = $('checkout-banner');
+    const bannerText = $('checkout-banner-text');
+    banner.hidden = false;
+    bannerText.textContent = '正在核验 Stripe 支付订单并为你入账点数…';
+    try {
+      const res = await fetch(`/api/billing/verify?session_id=${encodeURIComponent(sessionId)}`, {
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await res.json();
+      await fetchBillingMe();
+      if (res.ok && data?.ok) {
+        const addedLabel = data.creditsAdded > 0 ? `已到账 ${data.creditsAdded} 点，` : '订单已完成入账，';
+        bannerText.textContent = `充值成功！${addedLabel}当前可用余额 ⚡ ${data.credits} 点，快去 AI 改梗吧！`;
+        trackEvent('checkout_verified', { creditsAdded: data.creditsAdded, credits: data.credits });
+        toast(`充值成功！当前余额 ${data.credits} 点 ⚡`);
+      } else {
+        bannerText.textContent = '支付已完成，点数正在同步中（如未更新请刷新页面）。';
+      }
+    } catch {
+      await fetchBillingMe();
+      bannerText.textContent = '支付已完成，请稍后刷新查看最新余额。';
+    }
+  }
+}
+
+$('auth-login-btn').onclick = () => openAihesLogin({ source: 'header' });
+$('header-credits-btn').onclick = () => openPricingDialog();
+$('header-topup-btn').onclick = () => openPricingDialog();
+$('header-logout-btn').onclick = () => handleLogout();
+$('remix-open-pricing').onclick = () => openPricingDialog();
+$('footer-pricing').onclick = () => openPricingDialog();
+$('checkout-banner-close').onclick = () => {
+  $('checkout-banner').hidden = true;
+};
+document.querySelectorAll('.pack-buy-btn').forEach((btn) => {
+  btn.onclick = () => startStripeCheckout(btn.dataset.pack, btn);
+});
+
+// ==================== AI REMIX & TRANSPARENT STICKER STUDIO ====================
+function switchAiSubtab(tab) {
+  aiSubtab = tab === 'caption' ? 'caption' : 'remix';
+  document.querySelectorAll('.ai-subtab').forEach((btn) => {
+    btn.setAttribute('aria-selected', String(btn.dataset.aiSubtab === aiSubtab));
+  });
+  $('panel-remix').hidden = aiSubtab !== 'remix';
+  $('panel-caption').hidden = aiSubtab !== 'caption';
+}
+
+document.querySelectorAll('.ai-subtab').forEach((btn) => {
+  btn.onclick = () => switchAiSubtab(btn.dataset.aiSubtab);
+});
+
+function setRemixStatus(text, type = '') {
+  const box = $('remix-status');
+  box.hidden = !text;
+  box.textContent = text;
+  box.className = `status-banner${type ? ` ${type}` : ''}`;
+}
+
+function updateRemixSubmitLabel() {
+  const isSticker = $('remix-transparent').checked;
+  $('remix-submit-label').textContent = isSticker
+    ? '✨ 生成透明底贴纸（消耗 1 点）'
+    : '✨ 生成 AI 改梗（消耗 1 点）';
+  if (!currentRemixResult) {
+    $('remix-preview-box').classList.toggle('checkerboard', isSticker);
+  }
+}
+
+function renderRemixRef() {
+  const empty = $('remix-ref-empty');
+  const preview = $('remix-ref-preview');
+  const clearTop = $('remix-clear-ref');
+  if (!remixRef) {
+    empty.hidden = false;
+    preview.hidden = true;
+    clearTop.hidden = true;
+    return;
+  }
+  empty.hidden = true;
+  preview.hidden = false;
+  clearTop.hidden = false;
+  $('remix-ref-img').src = remixRef.previewUrl;
+  $('remix-ref-title').textContent = remixRef.title || '已选参考图';
+  $('remix-ref-source').textContent = `${remixRef.source || '本地图片'} · 图生图改梗模式`;
+}
+
+function clearRemixRef() {
+  remixRef = null;
+  renderRemixRef();
+}
+
+async function openInRemixStudio({ url = null, dataUrl = null, title = '选中的梗图', source = '本站图库', animated = false } = {}) {
+  switchView('ai');
+  switchAiSubtab('remix');
+
+  if (dataUrl) {
+    remixRef = { imageBase64: dataUrl, previewUrl: dataUrl, title, source };
+    renderRemixRef();
+  } else if (url) {
+    // Render preview immediately so UI never blocks waiting on slow animated GIF downloads
+    const initialRef = { imageUrl: url, previewUrl: url, title, source };
+    remixRef = initialRef;
+    renderRemixRef();
+
+    // For animated GIFs, rasterize first frame in background so Gemini gets crisp static PNG pixels
+    if (animated) {
+      imageUrlToPngBlob(url)
+        .then((blob) => new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(blob);
+        }))
+        .then((pngDataUrl) => {
+          if (remixRef === initialRef) {
+            remixRef = { imageBase64: pngDataUrl, previewUrl: pngDataUrl, title, source: `${source}（首帧）` };
+            renderRemixRef();
+          }
+        })
+        .catch(() => {
+          // Keep original imageUrl fallback
+        });
+    }
+  }
+  setRemixStatus('');
+  $('remix-prompt').focus();
+  toast(`已导入「${title.slice(0, 16)}」到 AI 改梗工坊 ✨`);
+  trackEvent('ai_remix_preload_card', { source });
+}
+
+function handleRemixFileUpload(file) {
+  if (!file) return;
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+    toast('仅支持 PNG、JPG、WebP 或 GIF 图片');
+    return;
+  }
+  if (file.size > 4 * 1024 * 1024) {
+    toast('参考图片请小于 4 MB');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || '');
+    remixRef = {
+      imageBase64: dataUrl,
+      previewUrl: dataUrl,
+      title: file.name || '本地上传图片',
+      source: '本地上传',
+    };
+    renderRemixRef();
+    toast('参考图已就位，写一句改梗指令吧 ✨');
+  };
+  reader.onerror = () => toast('读取图片失败，请换一张重试');
+  reader.readAsDataURL(file);
+}
+
+$('remix-upload-input').onchange = () => {
+  const file = $('remix-upload-input').files?.[0];
+  $('remix-upload-input').value = '';
+  handleRemixFileUpload(file);
+};
+
+const refZone = $('remix-ref-zone');
+refZone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  refZone.classList.add('dragover');
+});
+refZone.addEventListener('dragleave', () => refZone.classList.remove('dragover'));
+refZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  refZone.classList.remove('dragover');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) handleRemixFileUpload(file);
+});
+
+$('remix-clear-ref').onclick = clearRemixRef;
+$('remix-clear-ref-btn').onclick = clearRemixRef;
+$('remix-pick-from-search').onclick = () => {
+  switchView('search');
+  toast('点任意表情卡片底部的「✨ AI 改梗」即可一键导入');
+};
+
+$('remix-prompt').oninput = () => {
+  $('remix-char-count').textContent = `${Array.from($('remix-prompt').value).length} / 400`;
+};
+
+$('remix-prompt').onkeydown = (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    submitAiRemix();
+  }
+};
+
+document.querySelectorAll('#remix-chips .remix-chip').forEach((chip) => {
+  chip.onclick = () => {
+    $('remix-prompt').value = chip.dataset.remixPrompt || chip.textContent;
+    $('remix-prompt').dispatchEvent(new Event('input'));
+    if (chip.dataset.remixSticker === '1') {
+      $('remix-transparent').checked = true;
+      updateRemixSubmitLabel();
+    }
+    $('remix-prompt').focus();
+  };
+});
+
+$('remix-transparent').onchange = updateRemixSubmitLabel;
+
+$('remix-cost-action').onclick = () => {
+  if (!authState.authenticated) {
+    openAihesLogin({ source: 'remix_cost_bar' });
+  } else {
+    openPricingDialog();
+  }
+};
+
+function renderRemixResult(result) {
+  currentRemixResult = result;
+  $('remix-empty-stage').hidden = true;
+  $('remix-loading-stage').hidden = true;
+  const img = $('remix-result-img');
+  img.src = result.imageDataUrl;
+  img.hidden = false;
+  $('remix-preview-box').classList.toggle('checkerboard', Boolean(result.transparentSticker));
+  $('remix-result-title').textContent = result.transparentSticker
+    ? '透明底贴纸已生成（Alpha PNG）'
+    : 'AI 改梗图已生成';
+  $('remix-result-subtitle').textContent = `指令：${result.prompt.slice(0, 60)}`;
+
+  const noteEl = $('remix-caption-note');
+  if (result.captionText) {
+    noteEl.textContent = result.captionText;
+    noteEl.hidden = false;
+  } else {
+    noteEl.hidden = true;
+  }
+
+  const dl = $('remix-download-btn');
+  dl.href = result.imageDataUrl;
+  dl.download = result.transparentSticker ? 'yougeng-sticker.png' : 'yougeng-ai-remix.png';
+  $('remix-result-actions').hidden = false;
+  updateRemixFavButton();
+  renderRemixHistory();
+}
+
+function currentRemixSavedItem() {
+  if (!currentRemixResult) return null;
+  return {
+    id: `remix-${currentRemixResult.id || Date.now()}`,
+    text: '',
+    title: currentRemixResult.prompt.slice(0, 32) || 'AI 改梗作品',
+    image: currentRemixResult.imageDataUrl,
+    originalUrl: currentRemixResult.imageDataUrl,
+    animated: false,
+    source: currentRemixResult.transparentSticker ? 'AI 透明贴纸' : 'AI 改梗',
+    sourceType: 'ai-remix',
+    kind: 'cat',
+    mood: 'happy',
+  };
+}
+
+function updateRemixFavButton() {
+  const btn = $('remix-fav-btn');
+  const item = currentRemixSavedItem();
+  if (!btn || !item) return;
+  btn.textContent = isSaved(item) ? '♥ 已收藏' : '♡ 收藏';
+}
+
+function renderRemixHistory() {
+  const wrap = $('remix-history-wrap');
+  const strip = $('remix-history-strip');
+  if (!remixHistory.length) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  $('remix-history-count').textContent = `${remixHistory.length} 张`;
+  const frag = document.createDocumentFragment();
+  remixHistory.forEach((entry) => {
+    const btn = el('button', `remix-thumb-btn${currentRemixResult?.id === entry.id ? ' active' : ''}`);
+    btn.type = 'button';
+    btn.title = entry.prompt;
+    const img = el('img');
+    img.src = entry.imageDataUrl;
+    img.alt = entry.prompt.slice(0, 24);
+    btn.append(img);
+    btn.onclick = () => renderRemixResult(entry);
+    frag.append(btn);
+  });
+  strip.replaceChildren(frag);
+}
+
+async function submitAiRemix() {
+  const prompt = $('remix-prompt').value.trim();
+  if (!prompt) {
+    $('remix-prompt').focus();
+    toast('先写一句改梗指令，或点一个快捷灵感词');
+    return;
+  }
+  if (remixBusy) return;
+
+  if (!authState.authenticated) {
+    openAihesLogin({
+      source: 'remix_submit',
+      title: '登录即可免费体验 2 次 AI 改梗',
+      subtitle: '首次登录自动赠送 2 点余额 · Google 一键登录或邮箱验证码',
+    });
+    return;
+  }
+
+  if (authState.credits <= 0) {
+    openPricingDialog('当前余额为 0 点，充值点数包后可立即继续生成 AI 改梗与透明贴纸。');
+    return;
+  }
+
+  const transparentSticker = $('remix-transparent').checked;
+  remixBusy = true;
+  $('remix-submit').disabled = true;
+  $('remix-submit-label').textContent = transparentSticker ? '✨ 正在生成透明底贴纸…' : '✨ 正在生成 AI 改梗…';
+  setRemixStatus('正在调用 Gemini Nano Banana 3 生成中，请稍候…');
+  $('remix-empty-stage').hidden = true;
+  $('remix-result-img').hidden = true;
+  $('remix-result-actions').hidden = true;
+  $('remix-caption-note').hidden = true;
+  $('remix-loading-title').textContent = transparentSticker
+    ? 'Nano Banana 3 正在制作 Alpha 透明底贴纸…'
+    : 'Nano Banana 3 正在疯狂改梗中…';
+  $('remix-loading-stage').hidden = false;
+  $('remix-preview-box').classList.toggle('checkerboard', transparentSticker);
+
+  trackEvent('ai_remix_submit', {
+    transparentSticker,
+    hasRef: Boolean(remixRef),
+  });
+
+  try {
+    const payload = {
+      prompt,
+      transparentSticker,
+    };
+    if (remixRef?.imageBase64) payload.imageBase64 = remixRef.imageBase64;
+    else if (remixRef?.imageUrl) payload.imageUrl = remixRef.imageUrl;
+
+    const res = await fetch('/api/ai/remix', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(60000),
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (res.status === 401 || data?.error === 'AUTH_REQUIRED') {
+      $('remix-loading-stage').hidden = true;
+      $('remix-empty-stage').hidden = Boolean(currentRemixResult);
+      if (currentRemixResult) $('remix-result-img').hidden = false;
+      setRemixStatus('');
+      openAihesLogin({ source: 'remix_401' });
+      return;
+    }
+
+    if (res.status === 402 || data?.error === 'INSUFFICIENT_CREDITS') {
+      authState.credits = Number(data?.credits ?? 0);
+      renderAuthUI();
+      $('remix-loading-stage').hidden = true;
+      $('remix-empty-stage').hidden = Boolean(currentRemixResult);
+      if (currentRemixResult) {
+        $('remix-result-img').hidden = false;
+        $('remix-result-actions').hidden = false;
+      }
+      setRemixStatus('点数不足，请先充值点数包后继续生成。', 'error');
+      openPricingDialog('当前余额不足 1 点，充值后可立即继续使用 AI 改梗与透明贴纸。');
+      return;
+    }
+
+    if (!res.ok || !data?.ok || !data?.imageDataUrl) {
+      if (typeof data?.credits === 'number') {
+        authState.credits = data.credits;
+        renderAuthUI();
+      }
+      const msg =
+        data?.message ||
+        (data?.refunded
+          ? 'AI 图像服务暂时不可用，已自动退还 1 点（未扣费），请稍后再试。'
+          : '生成失败，请稍后重试。');
+      setRemixStatus(msg, 'error');
+      $('remix-loading-stage').hidden = true;
+      if (currentRemixResult) {
+        $('remix-result-img').hidden = false;
+        $('remix-result-actions').hidden = false;
+      } else {
+        $('remix-empty-stage').hidden = false;
+      }
+      trackEvent('ai_remix_error', { error: data?.error || res.status, refunded: Boolean(data?.refunded) });
+      toast(data?.refunded ? '生成失败，已自动退还 1 点 🛡️' : msg);
+      return;
+    }
+
+    if (typeof data.credits === 'number') {
+      authState.credits = data.credits;
+      renderAuthUI();
+    }
+
+    const entry = {
+      id: crypto.randomUUID(),
+      imageDataUrl: data.imageDataUrl,
+      mimeType: data.mimeType || 'image/png',
+      prompt,
+      transparentSticker: Boolean(data.transparentSticker),
+      captionText: data.captionText || '',
+    };
+    remixHistory = [entry, ...remixHistory].slice(0, 12);
+    renderRemixResult(entry);
+    setRemixStatus(`生成完成！本次消耗 1 点，当前剩余 ⚡ ${authState.credits} 点。`);
+    trackEvent('ai_remix_success', { transparentSticker: entry.transparentSticker, creditsLeft: authState.credits });
+    toast('AI 改梗已生成 ✨');
+  } catch (err) {
+    $('remix-loading-stage').hidden = true;
+    if (currentRemixResult) {
+      $('remix-result-img').hidden = false;
+      $('remix-result-actions').hidden = false;
+    } else {
+      $('remix-empty-stage').hidden = false;
+    }
+    const msg = err.name === 'TimeoutError' ? '请求超时，请稍后刷新查看余额并重试。' : err.message || '网络请求异常';
+    setRemixStatus(msg, 'error');
+    fetchBillingMe();
+  } finally {
+    remixBusy = false;
+    $('remix-submit').disabled = false;
+    updateRemixSubmitLabel();
+  }
+}
+
+$('remix-form').onsubmit = (e) => {
+  e.preventDefault();
+  submitAiRemix();
+};
+
+$('remix-copy-btn').onclick = () => {
+  if (!currentRemixResult?.imageDataUrl) return;
+  copyImageUrl(currentRemixResult.imageDataUrl, false);
+};
+
+$('remix-to-editor-btn').onclick = () => {
+  const item = currentRemixSavedItem();
+  if (!item) return;
+  openEditor(item);
+};
+
+$('remix-continue-btn').onclick = () => {
+  if (!currentRemixResult?.imageDataUrl) return;
+  remixRef = {
+    imageBase64: currentRemixResult.imageDataUrl,
+    previewUrl: currentRemixResult.imageDataUrl,
+    title: currentRemixResult.prompt.slice(0, 24) || '上一次 AI 改梗结果',
+    source: 'AI 改梗二次创作',
+  };
+  renderRemixRef();
+  $('remix-prompt').focus();
+  toast('已将当前结果设为参考图，继续改梗 ✨');
+};
+
+$('remix-fav-btn').onclick = () => {
+  const item = currentRemixSavedItem();
+  if (!item) return;
+  toggleSave(item);
+  updateRemixFavButton();
+};
+
 // ==================== BOOT ====================
 updateSavedCount();
 renderAiGrid();
 initEmojiKitchen();
 loadTrending(trendingSeed);
+renderAuthUI();
+updateRemixSubmitLabel();
+fetchBillingMe().then(() => handleCheckoutReturn());
