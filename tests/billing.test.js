@@ -225,23 +225,108 @@ test('deduct-and-refund logic enforces atomic balance, daily caps, owner exempti
   assert.equal(globalBlocked.status, 429);
 });
 
-test('remix input validation, prompt builder, and base64 limits work properly', () => {
+test('remix input validation, prompt builder, and base64 limits work properly (zh + en)', () => {
   assert.equal(validateRemixInput({}).ok, false);
   assert.equal(validateRemixInput({ prompt: '   ' }).ok, false);
   assert.equal(validateRemixInput({ prompt: 'a'.repeat(401) }).ok, false);
 
+  const emptyEn = validateRemixInput({ prompt: '   ', lang: 'en' });
+  assert.equal(emptyEn.ok, false);
+  assert.ok(!/[\u4e00-\u9fff]/.test(emptyEn.error), 'en validation error must be English');
+
   const ok = validateRemixInput({ prompt: '变成穿西装的打工人猫猫', transparentSticker: true });
   assert.equal(ok.ok, true);
   assert.equal(ok.transparentSticker, true);
+  assert.equal(ok.lang, 'zh');
 
-  const stickerPrompt = buildRemixPrompt('搞笑熊猫', { hasSourceImage: true, transparentSticker: true });
+  const okEn = validateRemixInput({ prompt: 'Put this cat in a corporate suit', transparentSticker: true, lang: 'en' });
+  assert.equal(okEn.ok, true);
+  assert.equal(okEn.lang, 'en');
+
+  const stickerPrompt = buildRemixPrompt('搞笑熊猫', { hasSourceImage: true, transparentSticker: true, lang: 'zh' });
   assert.ok(stickerPrompt.includes('transparent alpha background'));
   assert.ok(stickerPrompt.includes('Remix and transform'));
+
+  const enPrompt = buildRemixPrompt('Put them in a corporate suit', { hasSourceImage: true, transparentSticker: false, lang: 'en' });
+  assert.ok(enPrompt.includes('English meme typography'));
+  assert.ok(enPrompt.includes('Put them in a corporate suit'));
 
   const validPng = parseBase64Image('data:image/png;base64,iVBORw0KGgo=');
   assert.equal(validPng.mimeType, 'image/png');
   assert.throws(() => parseBase64Image('data:image/svg+xml;base64,PHN2Zz4='));
   assert.throws(() => parseBase64Image(`data:image/png;base64,${'A'.repeat(6_000_000)}`));
+});
+
+test('/api/ai/remix honors lang=en for Gemini prompt and localized error messages', async () => {
+  const db = createSqliteD1();
+  const env = {
+    BILLING_DB: db,
+    AIHES_SESSION_SECRET: TEST_SSO_SECRET,
+    GEMINI_API_KEY: 'test-gemini-key',
+    OWNER_EMAIL: 'aihehe123@gmail.com',
+  };
+  const token = await createAihesSsoToken({ email: 'enuser@example.com', name: 'Alex' }, TEST_SSO_SECRET);
+  const authCookie = `aihes_session=${token}`;
+
+  // 401 message defaults to English
+  const unauth = await worker.fetch(
+    new Request('https://meme.aihes.dev/api/ai/remix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://meme.aihes.dev' },
+      body: JSON.stringify({ prompt: 'Test', lang: 'en' }),
+    }),
+    env
+  );
+  assert.equal(unauth.status, 401);
+  const unauthBody = await unauth.json();
+  assert.ok(!/[\u4e00-\u9fff]/.test(unauthBody.message));
+
+  // 503 upstream failure returns English refund message
+  await withMockFetch(
+    async () => Response.json({ error: { code: 429, message: 'RESOURCE_EXHAUSTED' } }, { status: 429 }),
+    async () => {
+      const failRes = await worker.fetch(
+        new Request('https://meme.aihes.dev/api/ai/remix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: authCookie, Origin: 'https://meme.aihes.dev' },
+          body: JSON.stringify({ prompt: 'Corporate suit cat', transparentSticker: true, lang: 'en' }),
+        }),
+        env
+      );
+      assert.equal(failRes.status, 503);
+      const body = await failRes.json();
+      assert.equal(body.refunded, true);
+      assert.equal(body.credits, 2);
+      assert.ok(!/[\u4e00-\u9fff]/.test(body.message));
+    }
+  );
+
+  // 200 success passes English prompt guidance and returns lang: 'en'
+  let capturedPromptText = '';
+  await withMockFetch(
+    async (_url, init) => {
+      const reqPayload = JSON.parse(init.body);
+      capturedPromptText = reqPayload?.contents?.[0]?.parts?.[0]?.text || '';
+      return Response.json({
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'iVBORw0KGgo=' } }] } }],
+      });
+    },
+    async () => {
+      const okRes = await worker.fetch(
+        new Request('https://meme.aihes.dev/api/ai/remix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: authCookie, Origin: 'https://meme.aihes.dev' },
+          body: JSON.stringify({ prompt: 'Put them in a corporate suit', transparentSticker: true, lang: 'en' }),
+        }),
+        env
+      );
+      assert.equal(okRes.status, 200);
+      const body = await okRes.json();
+      assert.equal(body.ok, true);
+      assert.equal(body.lang, 'en');
+      assert.ok(capturedPromptText.includes('English meme typography'));
+    }
+  );
 });
 
 test('end-to-end worker routes: /api/health, /api/billing/me, /api/ai/remix (401/200/503 refund/402), /api/stripe/webhook', async () => {

@@ -1,13 +1,25 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta name="theme-color" content="#F6F7F8" id="theme-color-meta"/>
   <meta name="color-scheme" content="light dark"/>
-  <meta name="description" content="有梗 · 斗图工坊：搜索优先的高质感斗图工作台。聚合 11,265+ 中文表情、KLIPY 百万动图/贴纸、全球梗图、Google Emoji Kitchen 混搭与 Nano Banana 3 AI 改梗及透明贴纸。"/>
+  <meta name="description" id="meta-description" content="Search 11,265+ curated memes, KLIPY million GIFs &amp; global templates. Remix any meme or generate native Alpha transparent PNG stickers with Gemini Nano Banana 3."/>
+  <meta property="og:type" content="website"/>
+  <meta property="og:site_name" content="YouGeng · Meme Lab"/>
+  <meta property="og:url" content="https://meme.aihes.dev/"/>
+  <meta property="og:title" content="YouGeng · Meme Lab — Search Memes, AI Remix &amp; Transparent Stickers"/>
+  <meta property="og:description" content="Search 11,265+ curated memes, KLIPY million GIFs &amp; global templates. Remix any meme or generate native Alpha transparent PNG stickers with Gemini Nano Banana 3."/>
+  <meta property="og:image" content="https://img.aihes.dev/og/2026/12/ce0896b7a4dbb534.png"/>
+  <meta property="og:image:width" content="1200"/>
+  <meta property="og:image:height" content="630"/>
+  <meta name="twitter:card" content="summary_large_image"/>
+  <meta name="twitter:title" content="YouGeng · Meme Lab — Search Memes, AI Remix &amp; Transparent Stickers"/>
+  <meta name="twitter:description" content="Search memes &amp; GIFs, mix Google Emoji Kitchen stickers, or create AI remixes &amp; transparent PNG stickers with Nano Banana 3."/>
+  <meta name="twitter:image" content="https://img.aihes.dev/og/2026/12/ce0896b7a4dbb534.png"/>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Crect width='80' height='80' rx='22' fill='%23C8F754'/%3E%3Cpath d='M18 30h13m18 0h13M25 48q15 20 30 0' stroke='%230C0D0F' stroke-width='6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"/>
-  <title>有梗 · 斗图工坊 — 搜表情 · AI 改梗 · 透明贴纸</title>
+  <title>YouGeng · Meme Lab — Search Memes, AI Remix &amp; Transparent Stickers</title>
   <script defer src="https://stats.aihes.dev/t.js" data-site="meme.aihes.dev"></script>
   <script defer src="https://auth.aihes.dev/sso.js"></script>
 </head>
@@ -17,41 +29,43 @@
     <header class="topbar">
       <div class="topbar-inner wrap">
         <div class="topbar-left">
-          <button type="button" class="brand" id="brand-home" aria-label="返回有梗首页">
+          <button type="button" class="brand" id="brand-home" data-i18n-aria="brandHomeAria" aria-label="Back to YouGeng home">
             <span class="brand-mark" aria-hidden="true"><i></i><i></i><b></b></span>
-            <span class="brand-text"><strong>有梗</strong><small>斗图工坊</small></span>
+            <span class="brand-text"><strong data-i18n="brandName">YouGeng</strong><small data-i18n="brandSub">Meme Lab</small></span>
           </button>
           <a class="back-hub" href="https://aihes.dev/" target="_blank" rel="noopener noreferrer">← aihes.dev</a>
         </div>
 
-        <nav class="mode-nav" role="tablist" aria-label="功能模式">
-          <button type="button" role="tab" class="nav-tab" id="tab-search" data-view="search" aria-selected="true" aria-controls="view-search">搜表情</button>
-          <button type="button" role="tab" class="nav-tab nav-tab-ai" id="tab-ai" data-view="ai" aria-selected="false" aria-controls="view-ai">✨ AI 改梗</button>
-          <button type="button" role="tab" class="nav-tab" id="tab-emoji" data-view="emoji" aria-selected="false" aria-controls="view-emoji">Emoji 混搭</button>
-          <button type="button" role="tab" class="nav-tab" id="tab-saved" data-view="saved" aria-selected="false" aria-controls="view-saved">收藏夹 <span class="badge-count" id="saved-count">0</span></button>
+        <nav class="mode-nav" role="tablist" data-i18n-aria="modeNavAria" aria-label="Workspace modes">
+          <button type="button" role="tab" class="nav-tab" id="tab-search" data-view="search" aria-selected="true" aria-controls="view-search" data-i18n="tabSearch">Search Memes</button>
+          <button type="button" role="tab" class="nav-tab nav-tab-ai" id="tab-ai" data-view="ai" aria-selected="false" aria-controls="view-ai" data-i18n="tabAi">✨ AI Remix</button>
+          <button type="button" role="tab" class="nav-tab" id="tab-emoji" data-view="emoji" aria-selected="false" aria-controls="view-emoji" data-i18n="tabEmoji">Emoji Mix</button>
+          <button type="button" role="tab" class="nav-tab" id="tab-saved" data-view="saved" aria-selected="false" aria-controls="view-saved"><span data-i18n="tabSaved">Saved</span> <span class="badge-count" id="saved-count">0</span></button>
         </nav>
 
         <div class="topbar-right">
           <button type="button" class="account-login-btn" id="auth-login-btn">
             <span class="login-spark" aria-hidden="true">✨</span>
-            <span class="login-label-full">登录送 2 次 AI 改梗</span>
-            <span class="login-label-short">登录送2次</span>
+            <span class="login-label-full" data-i18n="loginFull">Sign in · 2 Free AI</span>
+            <span class="login-label-short" data-i18n="loginShort">Sign in · 2 Free</span>
           </button>
 
           <div class="account-pill" id="auth-account-pill" hidden>
             <span class="account-avatar" id="header-avatar" aria-hidden="true">U</span>
-            <button type="button" class="credit-pill-btn" id="header-credits-btn" title="查看点数与充值套餐">
-              <span>⚡</span><strong id="header-credits">0</strong><span class="credit-unit">点</span>
+            <button type="button" class="credit-pill-btn" id="header-credits-btn" data-i18n-title="creditsBtnTitle" title="View credits &amp; top-up packs">
+              <span>⚡</span><strong id="header-credits">0</strong><span class="credit-unit" data-i18n="creditUnit">cr</span>
             </button>
-            <button type="button" class="account-topup-btn" id="header-topup-btn">充值</button>
-            <button type="button" class="account-logout-btn" id="header-logout-btn" title="退出登录">退出</button>
+            <button type="button" class="account-topup-btn" id="header-topup-btn" data-i18n="topUp">Top up</button>
+            <button type="button" class="account-logout-btn" id="header-logout-btn" data-i18n="signOut" data-i18n-title="signOutTitle" title="Sign out">Sign out</button>
           </div>
 
-          <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换浅色/暗色主题" title="切换主题">
+          <button type="button" class="lang-toggle-btn" id="lang-toggle" data-i18n="langToggleText" data-i18n-aria="langToggleAria" data-i18n-title="langToggleTitle" aria-label="Switch language to Chinese" title="Switch to Chinese">中文</button>
+
+          <button type="button" class="icon-btn" id="theme-toggle" data-i18n-aria="themeToggleAria" data-i18n-title="themeToggleTitle" aria-label="Toggle light or dark theme" title="Toggle light/dark theme">
             <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
           </button>
-          <a class="icon-btn icon-github" href="https://github.com/aihes/yougeng-doutu" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库" title="GitHub">
+          <a class="icon-btn icon-github" href="https://github.com/aihes/yougeng-doutu" target="_blank" rel="noopener noreferrer" data-i18n-aria="githubAria" aria-label="GitHub Repository" title="GitHub">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.78 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
           </a>
         </div>
@@ -63,9 +77,9 @@
       <div class="checkout-banner" id="checkout-banner" role="status" aria-live="polite" hidden>
         <div class="checkout-banner-body">
           <span class="checkout-banner-icon" aria-hidden="true">🎉</span>
-          <span id="checkout-banner-text">充值已到账！</span>
+          <span id="checkout-banner-text" data-i18n="checkoutBannerDefault">Credits added to your balance!</span>
         </div>
-        <button type="button" class="btn-ghost btn-sm" id="checkout-banner-close" aria-label="关闭通知">知道了</button>
+        <button type="button" class="btn-ghost btn-sm" id="checkout-banner-close" data-i18n="gotIt" data-i18n-aria="closeNoticeAria" aria-label="Close notification">Got it</button>
       </div>
 
       <!-- VIEW 1: SEARCH-FIRST HOME -->
@@ -73,33 +87,29 @@
         <div class="search-hero">
           <div class="search-meta-pill">
             <span class="pulse-dot"></span>
-            <span id="archive-size">11,265+ 中文表情 · KLIPY 百万动图/贴纸 · 全球梗图</span>
+            <span id="archive-size" data-i18n="archiveSizeDefault">11,265+ Curated Memes · KLIPY Million GIFs &amp; Stickers · Global Templates</span>
           </div>
-          <h1 class="search-title">搜一句心情，<em>秒复制</em>斗图</h1>
+          <h1 class="search-title" data-i18n-html="heroTitleHtml">Search any mood, <em>copy memes</em> in 1 click</h1>
           <form id="search-form" class="omnibox" role="search">
             <span class="omnibox-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             </span>
-            <label class="sr-only" for="search-query">搜索表情包</label>
-            <input id="search-query" type="search" autocomplete="off" maxlength="100" placeholder="搜口语、心情或角色：老板画饼、已读乱回、周一下午不想干活、CPU烧了..."/>
-            <button type="button" class="omnibox-clear" id="search-clear" hidden aria-label="清空搜索">✕</button>
+            <label class="sr-only" for="search-query" data-i18n="searchLabelSr">Search memes</label>
+            <input id="search-query" type="search" autocomplete="off" maxlength="100" data-i18n-placeholder="searchPlaceholder" placeholder="Search moods, reactions, or scenes: Monday mood, boss promises, brain fried, this is fine..."/>
+            <button type="button" class="omnibox-clear" id="search-clear" hidden data-i18n-aria="searchClearAria" aria-label="Clear search">✕</button>
             <kbd class="kbd-hint" aria-hidden="true">/</kbd>
-            <button type="submit" class="btn-primary omnibox-submit">搜图</button>
+            <button type="submit" class="btn-primary omnibox-submit" data-i18n="searchSubmit">Search</button>
           </form>
 
-          <div class="hot-chips" id="hot-chips" aria-label="高频场景热词">
-            <button type="button" class="chip" data-hot="老板画饼">老板画饼</button>
-            <button type="button" class="chip" data-hot="到点下班">到点下班</button>
-            <button type="button" class="chip" data-hot="已读乱回">已读乱回</button>
-            <button type="button" class="chip" data-hot="无语">无语</button>
-            <button type="button" class="chip" data-hot="摸鱼">摸鱼</button>
-            <button type="button" class="chip" data-hot="收到">收到</button>
-            <button type="button" class="chip" data-hot="吃瓜">吃瓜</button>
-            <button type="button" class="chip" data-hot="猫猫">猫猫</button>
-            <button type="button" class="chip" data-hot="发疯">发疯</button>
-            <button type="button" class="chip" data-hot="CPU烧了">CPU烧了</button>
-            <button type="button" class="chip" data-hot="谢谢老板">谢谢老板</button>
-            <button type="button" class="chip" data-hot="暴富">暴富</button>
+          <div class="hot-chips" id="hot-chips" data-i18n-aria="hotChipsAria" aria-label="Popular reaction searches">
+            <button type="button" class="chip" data-hot="Monday mood">Monday mood</button>
+            <button type="button" class="chip" data-hot="This is fine">This is fine</button>
+            <button type="button" class="chip" data-hot="Boss promises">Boss promises</button>
+            <button type="button" class="chip" data-hot="Take my money">Take my money</button>
+            <button type="button" class="chip" data-hot="Brain fried">Brain fried</button>
+            <button type="button" class="chip" data-hot="Cat typing">Cat typing</button>
+            <button type="button" class="chip" data-hot="Ship it">Ship it</button>
+            <button type="button" class="chip" data-hot="No comment">No comment</button>
           </div>
         </div>
 
@@ -107,10 +117,10 @@
         <div id="trending-section" class="feed-section">
           <div class="section-bar">
             <div class="section-bar-left">
-              <h2>🔥 今日热梗 &amp; 随手拿图</h2>
-              <span class="section-sub" id="trending-sub">中文精选 · KLIPY 实时动图 · 全球热梗</span>
+              <h2 data-i18n="trendingHeading">🔥 Trending Memes &amp; Instant Reactions</h2>
+              <span class="section-sub" id="trending-sub" data-i18n="trendingSubDefault">KLIPY Trending GIFs · Global Memes · Memegen Templates</span>
             </div>
-            <button type="button" class="btn-ghost" id="refresh-trending">↻ 换一批</button>
+            <button type="button" class="btn-ghost" id="refresh-trending" data-i18n="refreshTrending">↻ Shuffle</button>
           </div>
           <div class="meme-wall" id="trending-results" aria-live="polite"></div>
         </div>
@@ -118,14 +128,14 @@
         <!-- Searched State -->
         <div id="search-results-section" class="feed-section" hidden>
           <div class="search-controls-bar">
-            <div class="source-pills" id="source-tabs" role="tablist" aria-label="来源筛选">
-              <button type="button" role="tab" aria-selected="true" data-source="all">全部 <span class="pill-count" data-count="all"></span></button>
-              <button type="button" role="tab" aria-selected="false" data-source="cn">中文表情 <span class="pill-count" data-count="cn"></span></button>
-              <button type="button" role="tab" aria-selected="false" data-source="gif">动图 GIF <span class="pill-count" data-count="gif"></span></button>
-              <button type="button" role="tab" aria-selected="false" data-source="klipy">KLIPY 动图 <span class="pill-count" data-count="klipy"></span></button>
-              <button type="button" role="tab" aria-selected="false" data-source="global">全球梗图 <span class="pill-count" data-count="global"></span></button>
+            <div class="source-pills" id="source-tabs" role="tablist" data-i18n-aria="sourceTabsAria" aria-label="Filter by source">
+              <button type="button" role="tab" aria-selected="true" data-source="all"><span data-i18n="sourceAll">All</span> <span class="pill-count" data-count="all"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="klipy"><span data-i18n="sourceKlipy">GIFs &amp; Stickers</span> <span class="pill-count" data-count="klipy"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="global"><span data-i18n="sourceGlobal">Global Memes</span> <span class="pill-count" data-count="global"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="gif"><span data-i18n="sourceGif">Animated GIFs</span> <span class="pill-count" data-count="gif"></span></button>
+              <button type="button" role="tab" aria-selected="false" data-source="cn"><span data-i18n="sourceCn">Chinese Archive</span> <span class="pill-count" data-count="cn"></span></button>
             </div>
-            <button type="button" class="btn-ghost btn-sm" id="back-to-trending">← 返回今日热梗</button>
+            <button type="button" class="btn-ghost btn-sm" id="back-to-trending" data-i18n="backToTrending">← Back to Trending</button>
           </div>
 
           <div class="expanded-terms" id="expanded-terms" hidden></div>
@@ -134,15 +144,15 @@
           <div class="meme-wall" id="archive-results"></div>
 
           <div class="search-footer">
-            <button type="button" class="btn-secondary" id="load-more" hidden>加载更多 ↓</button>
+            <button type="button" class="btn-secondary" id="load-more" hidden data-i18n="loadMore">Load more ↓</button>
             <div class="ai-handoff-banner" id="ai-handoff-banner" hidden>
               <div>
-                <strong>没搜到最对味的？</strong>
-                <span>让 AI 按这句话直接图生图改梗、做透明贴纸，或免费现场写 6 组爆梗配文。</span>
+                <strong data-i18n="handoffTitle">Didn't find the exact meme?</strong>
+                <span data-i18n="handoffDesc">Remix with AI, generate a transparent sticker, or write 6 free witty captions for this vibe.</span>
               </div>
               <div class="handoff-actions">
-                <button type="button" class="btn-accent" id="handoff-to-remix">✨ AI 造梗 / 透明贴纸</button>
-                <button type="button" class="btn-primary" id="handoff-to-ai">用「<span id="handoff-query"></span>」免费写 6 组配文 →</button>
+                <button type="button" class="btn-accent" id="handoff-to-remix" data-i18n="handoffRemixBtn">✨ AI Remix / Sticker</button>
+                <button type="button" class="btn-primary" id="handoff-to-ai"><span data-i18n="handoffCaptionPrefix">Write 6 free captions for "</span><span id="handoff-query"></span><span data-i18n="handoffCaptionSuffix">" →</span></button>
               </div>
             </div>
           </div>
@@ -153,26 +163,26 @@
       <section class="view-panel" id="view-ai" role="tabpanel" aria-labelledby="tab-ai" hidden>
         <div class="panel-header">
           <div>
-            <h2>✨ AI 改梗 · 透明贴纸工坊 <span class="sub-tag">Nano Banana 3</span></h2>
-            <p>上传图片或挑一张热梗图直接 AI 重绘改梗，一键导出微信 / Telegram / Discord 透明底 PNG 贴纸；免费写梗配文也在这里。</p>
+            <h2 data-i18n-html="aiStudioTitleHtml">✨ AI Meme Remix &amp; Transparent Sticker Studio <span class="sub-tag">Nano Banana 3</span></h2>
+            <p data-i18n="aiStudioDesc">Upload any image or pick a meme to remix with AI, or generate native Alpha transparent PNG stickers for Telegram, Discord, Slack &amp; WeChat.</p>
           </div>
           <div class="ai-header-actions">
             <span class="live-tag" id="remix-header-credits-tag">
               <span class="pulse-dot"></span>
-              <span id="remix-header-credits-text">登录送 2 次免费体验</span>
+              <span id="remix-header-credits-text">Sign in · 2 Free AI</span>
             </span>
-            <button type="button" class="btn-secondary btn-sm" id="remix-open-pricing">⚡ 充值点数</button>
+            <button type="button" class="btn-secondary btn-sm" id="remix-open-pricing" data-i18n="aiOpenPricing">⚡ Top Up</button>
           </div>
         </div>
 
-        <div class="ai-subnav" role="tablist" aria-label="AI 工坊模式">
+        <div class="ai-subnav" role="tablist" data-i18n-aria="aiSubnavAria" aria-label="AI Studio Modes">
           <button type="button" role="tab" class="ai-subtab" id="subtab-remix" data-ai-subtab="remix" aria-selected="true" aria-controls="panel-remix">
-            <span>✨ AI 改梗<span class="subtab-extra"> &amp; 透明贴纸</span></span>
-            <span class="subtab-pill">1 点/次</span>
+            <span><span data-i18n="subtabRemixMain">✨ AI Remix</span><span class="subtab-extra" data-i18n="subtabRemixExtra"> &amp; Stickers</span></span>
+            <span class="subtab-pill" data-i18n="subtabRemixPill">1 cr</span>
           </button>
           <button type="button" role="tab" class="ai-subtab" id="subtab-caption" data-ai-subtab="caption" aria-selected="false" aria-controls="panel-caption">
-            <span>📝 AI 写梗配文<span class="subtab-extra">（6张模板）</span></span>
-            <span class="subtab-pill free">免费</span>
+            <span><span data-i18n="subtabCaptionMain">📝 Free Captions</span><span class="subtab-extra" data-i18n="subtabCaptionExtra"> (Templates)</span></span>
+            <span class="subtab-pill free" data-i18n="subtabCaptionPill">Free</span>
           </button>
         </div>
 
@@ -181,27 +191,27 @@
           <aside class="composer-card remix-composer">
             <form id="remix-form">
               <div class="field-label">
-                <span>① 参考图（可选 · 不选则纯文字 AI 造梗）</span>
-                <button type="button" class="inline-link-btn" id="remix-clear-ref" hidden>清空参考图</button>
+                <span data-i18n="remixRefLabel">① Reference Image (Optional · Leave blank for text-only)</span>
+                <button type="button" class="inline-link-btn" id="remix-clear-ref" hidden data-i18n="remixClearRef">Clear image</button>
               </div>
 
               <div class="remix-ref-zone" id="remix-ref-zone">
                 <div class="remix-ref-empty" id="remix-ref-empty">
                   <div class="remix-ref-empty-icon" aria-hidden="true">🖼</div>
-                  <p>拖拽 / 上传本地图片（≤ 4MB），或在「搜表情」里点卡片上的 <strong>✨ AI 改梗</strong> 导入</p>
+                  <p data-i18n-html="remixRefEmptyHtml">Drop or upload an image (≤ 4MB), or click <strong>✨ AI Remix</strong> on any meme card</p>
                   <div class="remix-ref-empty-actions">
-                    <label class="btn-secondary btn-sm" for="remix-upload-input">上传本地图片</label>
-                    <button type="button" class="btn-ghost btn-sm" id="remix-pick-from-search">去挑一张热梗</button>
+                    <label class="btn-secondary btn-sm" for="remix-upload-input" data-i18n="remixUploadBtn">Upload image ≤ 4MB</label>
+                    <button type="button" class="btn-ghost btn-sm" id="remix-pick-from-search" data-i18n="remixPickFromSearch">Pick from search</button>
                   </div>
                 </div>
                 <div class="remix-ref-preview" id="remix-ref-preview" hidden>
-                  <img id="remix-ref-img" alt="当前待改梗的参考图"/>
+                  <img id="remix-ref-img" alt="Reference meme for AI remix"/>
                   <div class="remix-ref-meta">
-                    <strong id="remix-ref-title">参考图片</strong>
-                    <span id="remix-ref-source">图生图改梗模式</span>
+                    <strong id="remix-ref-title" data-i18n="remixRefDefaultTitle">Reference Image</strong>
+                    <span id="remix-ref-source" data-i18n="remixRefModeSuffix">Image-to-image remix mode</span>
                     <div class="remix-ref-preview-btns">
-                      <label class="btn-ghost btn-sm" for="remix-upload-input">换一张</label>
-                      <button type="button" class="btn-ghost btn-sm" id="remix-clear-ref-btn">改纯文字</button>
+                      <label class="btn-ghost btn-sm" for="remix-upload-input" data-i18n="remixSwapBtn">Change image</label>
+                      <button type="button" class="btn-ghost btn-sm" id="remix-clear-ref-btn" data-i18n="remixTextOnlyBtn">Text-only mode</button>
                     </div>
                   </div>
                 </div>
@@ -209,45 +219,38 @@
               </div>
 
               <label class="field-label" for="remix-prompt" style="margin-top: 16px;">
-                <span>② 怎么改梗 / 想画什么贴纸？</span>
+                <span data-i18n="remixPromptLabel">② How should AI remix it, or what sticker should it make?</span>
                 <span class="char-counter" id="remix-char-count">0 / 400</span>
               </label>
-              <textarea id="remix-prompt" maxlength="400" rows="3" placeholder="例如：把这只猫换成穿西装敲键盘的打工人，头上冒烟，配大字「周一下午灵魂出窍」..."></textarea>
+              <textarea id="remix-prompt" maxlength="400" rows="3" data-i18n-placeholder="remixPromptPlaceholder" placeholder="e.g. Put this cat in a corporate suit typing furiously on a laptop, steam coming out of its ears, bold text &quot;MONDAY MOOD&quot;..."></textarea>
 
-              <div class="remix-chips" id="remix-chips" aria-label="快捷中文改梗灵感">
-                <button type="button" class="remix-chip" data-remix-prompt="把主角变成穿西装打领带、端着冰美式的疲惫打工人，保留原本搞笑神态">变身西装打工人</button>
-                <button type="button" class="remix-chip" data-remix-sticker="1" data-remix-prompt="做成高质感微信聊天透明底贴纸，线条利落、表情生动夸张，无背景杂物">一键微信透明底贴纸</button>
-                <button type="button" class="remix-chip" data-remix-prompt="保留原图搞笑氛围，把画面文字改成醒目有趣的中文吐槽大字「这班是一天也上不下去了」">把文字改成中文吐槽</button>
-                <button type="button" class="remix-chip" data-remix-prompt="重绘成高饱和赛博朋克霓虹风格，戴发光护目镜，喜剧张力拉满">赛博朋克霓虹风</button>
-                <button type="button" class="remix-chip" data-remix-prompt="重绘成爆笑日系粗线手绘漫画风，加上夸张汗滴与冲击速度线">手绘漫画风重绘</button>
-                <button type="button" class="remix-chip" data-remix-sticker="1" data-remix-prompt="精准去掉背景保留主体，做成干净利落的聊天表情包透明底 PNG 贴纸">去背景做表情贴纸</button>
-              </div>
+              <div class="remix-chips" id="remix-chips" data-i18n-aria="remixChipsAria" aria-label="Quick AI remix ideas"></div>
 
               <label class="remix-toggle-row" for="remix-transparent">
                 <span class="remix-toggle-copy">
-                  <strong>透明底贴纸模式（Alpha PNG）</strong>
-                  <small>适合微信 / Telegram / Discord / Slack 自定义表情</small>
+                  <strong data-i18n="remixToggleTitle">Transparent Sticker Mode (Alpha PNG)</strong>
+                  <small data-i18n="remixToggleSub">Ready for Telegram, Discord, Slack &amp; WeChat custom stickers</small>
                 </span>
                 <input type="checkbox" id="remix-transparent" class="toggle-switch"/>
               </label>
 
               <div class="remix-cost-bar" id="remix-cost-bar">
-                <span id="remix-cost-text">消耗 1 点 · 登录即送 2 次免费体验</span>
-                <button type="button" class="inline-link-btn" id="remix-cost-action">立即登录</button>
+                <span id="remix-cost-text">1 credit / run · Sign in for 2 free AI remixes</span>
+                <button type="button" class="inline-link-btn" id="remix-cost-action">Sign in</button>
               </div>
 
               <button class="btn-accent btn-full remix-submit-btn" id="remix-submit" type="submit">
-                <span id="remix-submit-label">✨ 生成 AI 改梗（消耗 1 点）</span>
+                <span id="remix-submit-label">✨ Generate AI Remix (1 Credit)</span>
               </button>
-              <p class="helper-note">Gemini Nano Banana 3 · 若模型异常自动秒退 1 点，绝不白扣</p>
+              <p class="helper-note" data-i18n="remixRefundNote">Powered by Gemini Nano Banana 3 · Instant 100% auto-refund if generation fails</p>
             </form>
           </aside>
 
           <div class="remix-stage-card">
             <div class="section-bar">
               <div>
-                <h3 id="remix-result-title">AI 改梗出图区</h3>
-                <p class="section-sub" id="remix-result-subtitle">支持图生图改梗、纯文字造梗与 512×512 透明底贴纸。</p>
+                <h3 id="remix-result-title" data-i18n="remixStageTitle">AI Remix Output</h3>
+                <p class="section-sub" id="remix-result-subtitle" data-i18n="remixStageSubtitle">Supports image-to-image remixing, text-to-meme generation &amp; 512×512 transparent stickers.</p>
               </div>
               <span class="live-tag" id="remix-model-tag">gemini-nano-banana-3</span>
             </div>
@@ -257,39 +260,39 @@
             <div class="remix-preview-box" id="remix-preview-box">
               <div class="remix-empty-stage" id="remix-empty-stage">
                 <div class="remix-empty-badge">✨ Nano Banana 3</div>
-                <h4>把任何梗图变成你的专属表情包</h4>
-                <p>在左侧输入改梗指令（或点一个快捷灵感词），10 秒内生成高清改梗图或透明底聊天贴纸。</p>
+                <h4 data-i18n="remixEmptyTitle">Turn any meme into your custom reaction</h4>
+                <p data-i18n="remixEmptyDesc">Enter a remix prompt on the left (or tap a quick idea) to generate an HD meme or transparent PNG sticker in seconds.</p>
                 <div class="remix-feature-pills">
-                  <span>🎨 图生图风格重绘</span>
-                  <span>✂️ Alpha 透明底贴纸</span>
-                  <span>💬 中文吐槽改字</span>
-                  <span>🛡️ 失败自动退点数</span>
+                  <span data-i18n="remixFeat1">🎨 Image-to-Image Remix</span>
+                  <span data-i18n="remixFeat2">✂️ Alpha Transparent PNG</span>
+                  <span data-i18n="remixFeat3">💬 Witty Text Rewrite</span>
+                  <span data-i18n="remixFeat4">🛡️ Instant Auto-Refund</span>
                 </div>
               </div>
 
               <div class="remix-loading-stage" id="remix-loading-stage" hidden>
                 <div class="remix-spinner" aria-hidden="true"></div>
-                <strong id="remix-loading-title">Nano Banana 3 正在疯狂改梗中…</strong>
-                <p>约需 8–20 秒，请稍候；如遇服务异常会自动退还 1 点。</p>
+                <strong id="remix-loading-title" data-i18n="remixLoadingNormal">Nano Banana 3 is remixing your meme…</strong>
+                <p data-i18n="remixLoadingSub">Takes ~8–20 seconds. If anything fails, 1 credit is refunded automatically.</p>
               </div>
 
-              <img id="remix-result-img" alt="AI 改梗生成结果" hidden/>
+              <img id="remix-result-img" alt="AI Remix output" hidden/>
             </div>
 
             <p class="remix-caption-note" id="remix-caption-note" hidden></p>
 
             <div class="remix-result-actions" id="remix-result-actions" hidden>
-              <a class="btn-primary" id="remix-download-btn" download="yougeng-ai-remix.png">下载 PNG ↓</a>
-              <button type="button" class="btn-accent" id="remix-copy-btn">一键复制</button>
-              <button type="button" class="btn-secondary" id="remix-to-editor-btn">发去改字编辑器</button>
-              <button type="button" class="btn-secondary" id="remix-continue-btn">继续以此图改梗</button>
-              <button type="button" class="btn-ghost" id="remix-fav-btn">♡ 收藏</button>
+              <a class="btn-primary" id="remix-download-btn" download="yougeng-ai-remix.png" data-i18n="remixDownloadBtn">Download PNG</a>
+              <button type="button" class="btn-accent" id="remix-copy-btn" data-i18n="remixCopyBtn">Copy</button>
+              <button type="button" class="btn-secondary" id="remix-to-editor-btn" data-i18n="remixToEditorBtn">Caption Editor</button>
+              <button type="button" class="btn-secondary" id="remix-continue-btn" data-i18n="remixContinueBtn">Remix Again</button>
+              <button type="button" class="btn-ghost" id="remix-fav-btn">♡ Save</button>
             </div>
 
             <div class="remix-history-wrap" id="remix-history-wrap" hidden>
               <div class="remix-history-head">
-                <span>本次会话出图记录</span>
-                <small id="remix-history-count">0 张</small>
+                <span data-i18n="remixHistoryHead">Session History</span>
+                <small id="remix-history-count">0 items</small>
               </div>
               <div class="remix-history-strip" id="remix-history-strip"></div>
             </div>
@@ -299,58 +302,53 @@
         <!-- SUB-PANEL B: EXISTING 100% FREE AI CAPTION GENERATOR -->
         <div id="panel-caption" class="ai-layout" hidden>
           <aside class="composer-card">
-            <div class="segmented" role="tablist" aria-label="创作方式">
-              <button type="button" role="tab" aria-selected="true" data-mode="smart">✦ AI 帮我出梗</button>
-              <button type="button" role="tab" aria-selected="false" data-mode="literal">原话直接上图</button>
+            <div class="segmented" role="tablist" data-i18n-aria="captionModeAria" aria-label="Creation mode">
+              <button type="button" role="tab" aria-selected="true" data-mode="smart" data-i18n="captionModeSmart">✦ AI Write Captions</button>
+              <button type="button" role="tab" aria-selected="false" data-mode="literal" data-i18n="captionModeLiteral">Direct Text on Meme</button>
             </div>
 
             <form id="create-form">
               <label class="field-label" for="prompt">
-                <span>说说你的心情，或者粘贴对方的话</span>
+                <span data-i18n="captionPromptLabel">Describe your mood or paste what they said</span>
                 <span class="char-counter" id="char-count">0 / 160</span>
               </label>
-              <textarea id="prompt" maxlength="160" rows="4" placeholder="比如：老板又说这个需求很简单、周一下午灵魂已出窍……"></textarea>
+              <textarea id="prompt" maxlength="160" rows="4" data-i18n-placeholder="captionPromptPlaceholder" placeholder="e.g. Boss says &quot;quick 5-min sync&quot; at 5:55 PM, Monday morning brain fog..."></textarea>
 
-              <div class="mini-prompts">
-                <span>试试：</span>
-                <button type="button" data-prompt="上班好累，我只想下班">到点下班</button>
-                <button type="button" data-prompt="对方说得太离谱了，我很无语">无语住了</button>
-                <button type="button" data-prompt="朋友夸我太厉害了，想得瑟一下">低调得瑟</button>
-              </div>
+              <div class="mini-prompts" id="caption-mini-prompts"></div>
 
               <fieldset class="style-fieldset">
-                <legend class="field-label">选个表情搭子</legend>
+                <legend class="field-label" data-i18n="captionStyleLegend">Pick a character</legend>
                 <div class="style-grid">
-                  <button type="button" class="style-opt selected" data-style="mix"><span>✦</span>随机混搭</button>
-                  <button type="button" class="style-opt" data-style="panda"><span>🐼</span>熊猫出没</button>
-                  <button type="button" class="style-opt" data-style="cat"><span>🐱</span>猫猫上场</button>
-                  <button type="button" class="style-opt" data-style="classic"><span>🖼</span>经典梗图</button>
+                  <button type="button" class="style-opt selected" data-style="mix"><span>✦</span><span data-i18n="captionStyleMix">Random Mix</span></button>
+                  <button type="button" class="style-opt" data-style="panda"><span>🐼</span><span data-i18n="captionStylePanda">Panda</span></button>
+                  <button type="button" class="style-opt" data-style="cat"><span>🐱</span><span data-i18n="captionStyleCat">Orange Cat</span></button>
+                  <button type="button" class="style-opt" data-style="classic"><span>🖼</span><span data-i18n="captionStyleClassic">Classic</span></button>
                 </div>
               </fieldset>
 
               <div class="tone-row">
-                <label for="tone">这次用什么语气？</label>
+                <label for="tone" data-i18n="captionToneLabel">Pick a vibe</label>
                 <select id="tone">
-                  <option>随便发挥</option>
-                  <option>有点阴阳</option>
-                  <option>可爱一点</option>
-                  <option>直接回怼</option>
+                  <option>Surprise me</option>
+                  <option>Sarcastic</option>
+                  <option>Cute &amp; wholesome</option>
+                  <option>Savage comeback</option>
                 </select>
               </div>
 
               <button class="btn-primary btn-full" id="generate" type="submit">
-                <span>给我整一组</span>
+                <span id="generate-label" data-i18n="captionGenerateBtn">Generate 6 Memes</span>
                 <span>↗</span>
               </button>
-              <p class="helper-note">永久免费 · 一次 6 张 · 可直接复制 / 改字 · 无水印</p>
+              <p class="helper-note" data-i18n="captionHelperNote">100% Free · 6 memes per run · Instant copy &amp; edit · No watermark</p>
             </form>
 
             <div class="upload-box">
               <div>
-                <strong>用自己的照片做斗图</strong>
-                <p>仅在本地浏览器处理，不上传服务器</p>
+                <strong data-i18n="captionUploadTitle">Use your own photo</strong>
+                <p data-i18n="captionUploadDesc">Processed locally in your browser — never uploaded</p>
               </div>
-              <label class="btn-secondary btn-sm" for="upload">选张图</label>
+              <label class="btn-secondary btn-sm" for="upload" data-i18n="captionUploadBtn">Choose photo</label>
               <input id="upload" type="file" accept="image/png,image/jpeg,image/webp" hidden/>
             </div>
           </aside>
@@ -358,10 +356,10 @@
           <div class="ai-results-panel" id="results-panel">
             <div class="section-bar">
               <div>
-                <h3 id="results-title">先来一组热热身</h3>
-                <p class="section-sub" id="results-subtitle">原创表情已就位，点卡片直接复制或改字。</p>
+                <h3 id="results-title" data-i18n="captionResultsWarmTitle">Warm-up Starter Pack</h3>
+                <p class="section-sub" id="results-subtitle" data-i18n="captionResultsWarmSub">Original reaction memes ready to copy or customize.</p>
               </div>
-              <button type="button" class="btn-ghost" id="shuffle">↻ 换一组</button>
+              <button type="button" class="btn-ghost" id="shuffle" data-i18n="captionShuffleBtn">↻ Shuffle</button>
             </div>
             <div id="status" class="status-banner" role="status" aria-live="polite" hidden></div>
             <div class="ai-meme-grid" id="results"></div>
@@ -373,52 +371,52 @@
       <section class="view-panel" id="view-emoji" role="tabpanel" aria-labelledby="tab-emoji" hidden>
         <div class="panel-header">
           <div>
-            <h2>Emoji 混搭工坊 <span class="sub-tag">Google Emoji Kitchen</span></h2>
-            <p>任选两个高频 Emoji 实时合成官方高清贴纸，支持一键复制或直接加句中文变成斗图。</p>
+            <h2 data-i18n-html="ekTitleHtml">Emoji Mix Studio <span class="sub-tag">Google Emoji Kitchen</span></h2>
+            <p data-i18n="ekDesc">Combine any two popular emojis into an official HD sticker — copy in one click or add a witty caption.</p>
           </div>
-          <span class="live-tag" id="ek-stats">36 个高频 Emoji · 612 种官方认证组合</span>
+          <span class="live-tag" id="ek-stats">36 Popular Emojis · 612 Official Combos</span>
         </div>
 
-        <div class="ek-presets-bar" id="ek-presets" aria-label="中文趣味情绪预设"></div>
+        <div class="ek-presets-bar" id="ek-presets" data-i18n-aria="ekPresetsAria" aria-label="Fun emoji mix presets"></div>
 
         <div class="ek-studio">
           <div class="ek-picker-card">
             <div class="ek-picker-head">
-              <span>左侧 Emoji</span>
-              <strong id="ek-left-label">🤡 小丑</strong>
+              <span data-i18n="ekLeftHead">Left Emoji</span>
+              <strong id="ek-left-label">🤡 Clown</strong>
             </div>
-            <div class="ek-grid" id="ek-left-grid" role="listbox" aria-label="选择左侧 Emoji"></div>
+            <div class="ek-grid" id="ek-left-grid" role="listbox" data-i18n-aria="ekLeftAria" aria-label="Choose left emoji"></div>
           </div>
 
           <div class="ek-stage-card">
             <div class="ek-formula">
               <span class="ek-formula-pill" id="ek-formula-text">🤡 + 💻</span>
-              <span class="ek-preset-badge" id="ek-preset-name">打工小丑</span>
+              <span class="ek-preset-badge" id="ek-preset-name">Work Clown</span>
             </div>
 
             <div class="ek-preview-frame">
-              <img id="ek-preview-img" alt="Emoji 混搭高清贴纸预览"/>
+              <img id="ek-preview-img" alt="Emoji Mix HD sticker preview"/>
             </div>
 
             <div class="ek-stage-tools">
-              <button type="button" class="btn-ghost btn-sm" id="ek-random">🎲 随机混搭</button>
-              <button type="button" class="btn-ghost btn-sm" id="ek-swap">⇄ 互换左右</button>
+              <button type="button" class="btn-ghost btn-sm" id="ek-random" data-i18n="ekRandom">🎲 Random Mix</button>
+              <button type="button" class="btn-ghost btn-sm" id="ek-swap" data-i18n="ekSwap">⇄ Swap</button>
             </div>
 
             <div class="ek-actions">
-              <button type="button" class="btn-primary" id="ek-copy">一键复制贴纸</button>
-              <button type="button" class="btn-accent" id="ek-caption">加句中文变斗图</button>
-              <button type="button" class="btn-secondary" id="ek-download">下载 PNG</button>
-              <button type="button" class="btn-secondary" id="ek-fav">♡ 收藏</button>
+              <button type="button" class="btn-primary" id="ek-copy" data-i18n="ekCopy">Copy Sticker</button>
+              <button type="button" class="btn-accent" id="ek-caption" data-i18n="ekCaption">Add Caption</button>
+              <button type="button" class="btn-secondary" id="ek-download" data-i18n="ekDownload">Download PNG</button>
+              <button type="button" class="btn-secondary" id="ek-fav">♡ Save</button>
             </div>
           </div>
 
           <div class="ek-picker-card">
             <div class="ek-picker-head">
-              <span>右侧 Emoji</span>
-              <strong id="ek-right-label">💻 打工</strong>
+              <span data-i18n="ekRightHead">Right Emoji</span>
+              <strong id="ek-right-label">💻 Working</strong>
             </div>
-            <div class="ek-grid" id="ek-right-grid" role="listbox" aria-label="选择右侧 Emoji"></div>
+            <div class="ek-grid" id="ek-right-grid" role="listbox" data-i18n-aria="ekRightAria" aria-label="Choose right emoji"></div>
           </div>
         </div>
       </section>
@@ -427,18 +425,18 @@
       <section class="view-panel" id="view-saved" role="tabpanel" aria-labelledby="tab-saved" hidden>
         <div class="panel-header">
           <div>
-            <h2>我的收藏夹</h2>
-            <p>保存在当前浏览器本地（最多 24 张），随时一键复制、改字或下载。</p>
+            <h2 data-i18n="savedTitle">Saved Collection</h2>
+            <p data-i18n="savedDesc">Stored locally in your browser (up to 24 memes) for instant copy, captioning, or download.</p>
           </div>
         </div>
         <div class="meme-wall" id="saved-results"></div>
         <div class="empty-state" id="saved-empty">
           <div class="empty-icon">♡</div>
-          <h3>还没有收藏的表情</h3>
-          <p>在搜表情、AI 改梗或 Emoji 混搭里点一下爱心，把你的神回复都存这里。</p>
+          <h3 data-i18n="savedEmptyTitle">No saved memes yet</h3>
+          <p data-i18n="savedEmptyDesc">Tap the heart on any meme, AI remix, or Emoji Mix sticker to keep your favorites here.</p>
           <div class="empty-actions">
-            <button type="button" class="btn-primary" data-jump="search">去搜表情</button>
-            <button type="button" class="btn-secondary" data-jump="emoji">玩 Emoji 混搭</button>
+            <button type="button" class="btn-primary" data-jump="search" data-i18n="savedEmptySearchBtn">Search Memes</button>
+            <button type="button" class="btn-secondary" data-jump="emoji" data-i18n="savedEmptyEmojiBtn">Try Emoji Mix</button>
           </div>
         </div>
       </section>
@@ -446,12 +444,12 @@
 
     <footer class="site-footer wrap">
       <div class="footer-left">
-        <strong>有梗 · 斗图工坊</strong>
-        <span>零图片自存储 · 聚合 ChineseBQB / Emoticon / KLIPY / Memegen / justmeme.wtf / Emoji Kitchen · Nano Banana 3 AI 改梗</span>
+        <strong data-i18n="brandFull">YouGeng · Meme Lab</strong>
+        <span data-i18n="footerDesc">Zero image hosting · Aggregates KLIPY / Memegen / justmeme.wtf / Emoji Kitchen / ChineseBQB / Emoticon · Nano Banana 3 AI Remix</span>
       </div>
       <div class="footer-right">
-        <button type="button" class="footer-link" id="footer-pricing">点数充值</button>
-        <button type="button" class="footer-link" id="about">关于与版权</button>
+        <button type="button" class="footer-link" id="footer-pricing" data-i18n="footerPricing">Buy Credits</button>
+        <button type="button" class="footer-link" id="about" data-i18n="footerAbout">About &amp; Credits</button>
         <a class="footer-link" href="https://aihes.dev/" target="_blank" rel="noopener noreferrer">aihes.dev</a>
         <a class="footer-link" href="https://github.com/aihes/yougeng-doutu" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
@@ -462,16 +460,16 @@
   <dialog id="editor" aria-labelledby="editor-title">
     <div class="dialog-head">
       <div>
-        <span class="dialog-kicker">高清配字编辑器</span>
-        <h2 id="editor-title">改一句台词，马上接招</h2>
+        <span class="dialog-kicker" data-i18n="editorKicker">HD CAPTION EDITOR</span>
+        <h2 id="editor-title" data-i18n="editorTitle">Add a punchline and send it</h2>
       </div>
-      <button type="button" class="icon-btn close-dialog" aria-label="关闭编辑器">✕</button>
+      <button type="button" class="icon-btn close-dialog" data-i18n-aria="editorCloseAria" aria-label="Close editor">✕</button>
     </div>
     <div class="editor-layout">
       <div class="editor-preview">
         <canvas id="editor-canvas" width="768" height="768" hidden></canvas>
         <div class="editor-stage">
-          <img id="editor-image" alt="斗图预览，可长按保存"/>
+          <img id="editor-image" data-i18n-alt="editorImgAlt" alt="Meme preview — long-press to save on mobile"/>
         </div>
         <div class="editor-source-row">
           <span id="editor-source"></span>
@@ -479,58 +477,58 @@
       </div>
 
       <div class="editor-controls">
-        <label class="field-label" for="caption">我的台词</label>
-        <textarea id="caption" maxlength="100" rows="3" placeholder="输入想配的中文台词（留空则保留原图）"></textarea>
+        <label class="field-label" for="caption" data-i18n="editorCaptionLabel">Your caption</label>
+        <textarea id="caption" maxlength="100" rows="3" data-i18n-placeholder="editorCaptionPlaceholder" placeholder="Enter caption text (leave blank to keep original image)"></textarea>
 
         <label class="field-label" for="font-size">
-          <span>字号大小</span>
+          <span data-i18n="editorFontSizeLabel">Font size</span>
           <span id="font-size-value">48</span>
         </label>
         <input type="range" id="font-size" min="28" max="70" value="48"/>
 
-        <label class="field-label" for="layout">文字位置</label>
+        <label class="field-label" for="layout" data-i18n="editorLayoutLabel">Text placement</label>
         <select id="layout">
-          <option value="bottom">底部白边</option>
-          <option value="top">顶部白边</option>
-          <option value="overlay">图片下方叠字</option>
+          <option value="bottom" data-i18n="editorLayoutBottom">Bottom border</option>
+          <option value="top" data-i18n="editorLayoutTop">Top border</option>
+          <option value="overlay" data-i18n="editorLayoutOverlay">Overlay on image</option>
         </select>
 
         <div class="bg-picker">
-          <span class="field-label">画布背景色</span>
+          <span class="field-label" data-i18n="editorBgLabel">Canvas background</span>
           <div class="swatches">
-            <button type="button" data-bg="#ffffff" class="selected" aria-label="白色背景" style="--swatch:#ffffff"></button>
-            <button type="button" data-bg="#f2f7df" aria-label="浅绿背景" style="--swatch:#f2f7df"></button>
-            <button type="button" data-bg="#fff2c9" aria-label="浅黄背景" style="--swatch:#fff2c9"></button>
-            <button type="button" data-bg="#fce6e8" aria-label="浅粉背景" style="--swatch:#fce6e8"></button>
+            <button type="button" data-bg="#ffffff" class="selected" data-i18n-aria="editorBgWhite" aria-label="White background" style="--swatch:#ffffff"></button>
+            <button type="button" data-bg="#f2f7df" data-i18n-aria="editorBgGreen" aria-label="Light green background" style="--swatch:#f2f7df"></button>
+            <button type="button" data-bg="#fff2c9" data-i18n-aria="editorBgYellow" aria-label="Light yellow background" style="--swatch:#fff2c9"></button>
+            <button type="button" data-bg="#fce6e8" data-i18n-aria="editorBgPink" aria-label="Light pink background" style="--swatch:#fce6e8"></button>
           </div>
         </div>
 
         <div class="editor-btn-group">
-          <button type="button" class="btn-primary btn-full" id="copy-image">一键复制图片</button>
-          <a class="btn-secondary btn-full" id="download" download="有梗斗图.png" role="button" aria-disabled="true">下载高清 PNG ↓</a>
-          <a class="btn-secondary btn-full" id="original-download" hidden>下载原始 GIF 动图 ↓</a>
-          <button type="button" class="btn-accent btn-full" id="editor-send-remix">✨ 发去 AI 改梗 / 做透明贴纸</button>
-          <button type="button" class="btn-ghost btn-full" id="draw-ai">✦ 免费让 AI 重新画一张</button>
+          <button type="button" class="btn-primary btn-full" id="copy-image" data-i18n="editorCopyBtn">Copy Image</button>
+          <a class="btn-secondary btn-full" id="download" download="yougeng-meme.png" role="button" aria-disabled="true" data-i18n="editorDownloadBtn">Download HD PNG ↓</a>
+          <a class="btn-secondary btn-full" id="original-download" hidden data-i18n="editorDownloadGifBtn">Download Original GIF ↓</a>
+          <button type="button" class="btn-accent btn-full" id="editor-send-remix" data-i18n="editorSendRemixBtn">✨ Send to AI Remix / Sticker</button>
+          <button type="button" class="btn-ghost btn-full" id="draw-ai" data-i18n="editorDrawBtn">✦ Redraw Free with AI</button>
         </div>
-        <p class="draw-note" id="draw-note">按当前情绪免费重绘一张原创表情，约需 10–30 秒。</p>
+        <p class="draw-note" id="draw-note" data-i18n="editorDrawNote">Generate a fresh original reaction illustration for free (~10–30s).</p>
       </div>
     </div>
-    <p class="editor-footnote">手机可长按预览图保存；改字导出为高清 768×768 PNG。</p>
+    <p class="editor-footnote" data-i18n="editorFootnote">Long-press preview on mobile to save; exports as crisp 768×768 PNG.</p>
   </dialog>
 
   <!-- STRIPE CREDIT PACK PRICING DIALOG -->
   <dialog id="pricing-dialog" class="pricing-dialog" aria-labelledby="pricing-title">
     <div class="dialog-head">
       <div>
-        <span class="dialog-kicker">AI REMIX CREDITS · 永不过期</span>
-        <h2 id="pricing-title">充值 AI 改梗点数</h2>
+        <span class="dialog-kicker" data-i18n="pricingKicker">AI REMIX CREDITS · NEVER EXPIRE</span>
+        <h2 id="pricing-title" data-i18n="pricingTitle">Top Up AI Remix Credits</h2>
       </div>
-      <button type="button" class="icon-btn close-dialog" aria-label="关闭充值弹窗">✕</button>
+      <button type="button" class="icon-btn close-dialog" data-i18n-aria="pricingCloseAria" aria-label="Close pricing dialog">✕</button>
     </div>
 
     <div class="pricing-balance-bar">
-      <span id="pricing-user-info">未登录 · 首次登录自动赠送 2 次免费 AI 改梗</span>
-      <span class="pricing-balance-pill">⚡ <strong id="pricing-credits">0</strong> 点</span>
+      <span id="pricing-user-info">Not signed in · First sign-in includes 2 free AI remixes</span>
+      <span class="pricing-balance-pill">⚡ <strong id="pricing-credits">0</strong> <span data-i18n="creditUnit">cr</span></span>
     </div>
 
     <div id="pricing-error" class="status-banner error" role="alert" hidden></div>
@@ -538,43 +536,43 @@
     <div class="pricing-grid">
       <div class="pack-card">
         <div class="pack-head">
-          <span class="pack-badge">轻量体验</span>
-          <h3>尝鲜包 · 30 次</h3>
+          <span class="pack-badge" data-i18n="pricingPack1Badge">Starter</span>
+          <h3 data-i18n="pricingPack1Title">Starter · 30 Credits</h3>
         </div>
         <div class="pack-price">
           <strong>$2.90</strong>
-          <span>一次性买断 · 约 $0.097 / 次</span>
+          <span data-i18n="pricingPack1Unit">One-time · ~$0.097 / remix</span>
         </div>
         <ul class="pack-features">
-          <li>✓ 30 次 Nano Banana 3 AI 改梗或透明贴纸</li>
-          <li>✓ 支持图生图换装、改字、抠图贴纸</li>
-          <li>✓ 点数永久有效，不订阅不自动续费</li>
-          <li>✓ 生成异常自动秒退 1 点</li>
+          <li data-i18n="pricingPack1F1">✓ 30 Nano Banana 3 AI remixes or transparent stickers</li>
+          <li data-i18n="pricingPack1F2">✓ Image-to-image restyle, text rewrite &amp; cutout stickers</li>
+          <li data-i18n="pricingPack1F3">✓ Credits never expire — no subscription</li>
+          <li data-i18n="pricingPack1F4">✓ Instant 100% auto-refund if generation fails</li>
         </ul>
-        <button type="button" class="btn-secondary btn-full pack-buy-btn" data-pack="pack_30">购买尝鲜包 · $2.90</button>
+        <button type="button" class="btn-secondary btn-full pack-buy-btn" data-pack="pack_30" data-i18n="pricingPack1Btn">Buy Starter · $2.90</button>
       </div>
 
       <div class="pack-card featured">
         <div class="pack-head">
-          <span class="pack-badge popular">🔥 最划算 · 省 29%</span>
-          <h3>畅玩包 · 100 次</h3>
+          <span class="pack-badge popular" data-i18n="pricingPack2Badge">🔥 Best Value · Save 29%</span>
+          <h3 data-i18n="pricingPack2Title">Creator · 100 Credits</h3>
         </div>
         <div class="pack-price">
           <strong>$6.90</strong>
-          <span>一次性买断 · 约 $0.069 / 次</span>
+          <span data-i18n="pricingPack2Unit">One-time · ~$0.069 / remix</span>
         </div>
         <ul class="pack-features">
-          <li>✓ 100 次 Nano Banana 3 AI 改梗或透明贴纸</li>
-          <li>✓ 适合重度斗图 &amp; 批量自制微信/TG 表情套图</li>
-          <li>✓ 点数永久有效，跨设备 Google 账号同步</li>
-          <li>✓ 生成异常自动秒退 1 点</li>
+          <li data-i18n="pricingPack2F1">✓ 100 Nano Banana 3 AI remixes or transparent stickers</li>
+          <li data-i18n="pricingPack2F2">✓ Built for heavy memeing &amp; Discord/TG/WeChat packs</li>
+          <li data-i18n="pricingPack2F3">✓ Credits never expire, synced via Google SSO</li>
+          <li data-i18n="pricingPack2F4">✓ Instant 100% auto-refund if generation fails</li>
         </ul>
-        <button type="button" class="btn-accent btn-full pack-buy-btn" data-pack="pack_100">购买畅玩包 · $6.90</button>
+        <button type="button" class="btn-accent btn-full pack-buy-btn" data-pack="pack_100" data-i18n="pricingPack2Btn">Buy Creator · $6.90</button>
       </div>
     </div>
 
-    <p class="pricing-footnote">
-      由 Stripe 提供安全收银台 · 支付完成后自动到账 · 本站搜表情 / Emoji 混搭 / 手动改字 / 收藏夹永久免费
+    <p class="pricing-footnote" data-i18n="pricingFootnote">
+      Secured by Stripe · Instant auto-credit · Meme search, Emoji Mix &amp; Caption Editor stay 100% free
     </p>
   </dialog>
 
@@ -582,15 +580,13 @@
   <dialog id="about-dialog" aria-labelledby="about-title">
     <div class="dialog-head">
       <div>
-        <span class="dialog-kicker">ABOUT YOUGENG</span>
-        <h2 id="about-title">关于「有梗 · 斗图工坊」</h2>
+        <span class="dialog-kicker" data-i18n="aboutKicker">ABOUT YOUGENG</span>
+        <h2 id="about-title" data-i18n="aboutTitle">About YouGeng · Meme Lab</h2>
       </div>
-      <button type="button" class="icon-btn close-dialog" aria-label="关闭说明">✕</button>
+      <button type="button" class="icon-btn close-dialog" data-i18n-aria="editorCloseAria" aria-label="Close">✕</button>
     </div>
-    <div class="about-body">
-      <p>有梗是一个<strong>搜索优先、即搜即复制</strong>的零存储斗图工作台。你可以免费搜索中英口语找表情和动图、用 Google Emoji Kitchen 混搭官方贴纸、手动配字或免费 AI 写梗；登录即可获得 2 次免费 <strong>Gemini Nano Banana 3 AI 改梗与透明底贴纸</strong>体验。</p>
-      <p><strong>零图片自存储声明</strong>：本站不存储任何第三方图片文件，仅聚合公开索引与官方 API（<a href="https://github.com/zhaoolee/ChineseBQB" target="_blank" rel="noopener noreferrer">ChineseBQB</a>、<a href="https://github.com/JackEasons/emoticon" target="_blank" rel="noopener noreferrer">Emoticon</a>、<a href="https://klipy.com" target="_blank" rel="noopener noreferrer">KLIPY</a>、<a href="https://memegen.link" target="_blank" rel="noopener noreferrer">Memegen</a>、<a href="https://justmeme.wtf" target="_blank" rel="noopener noreferrer">justmeme.wtf</a>、Reddit 热梗与 Google Emoji Kitchen），通过严格白名单代理按需加载。所有第三方素材版权归原作者所有。</p>
-      <p><strong>隐私与计费说明</strong>：基础配字编辑器图片仅在你的浏览器 Canvas 内处理；AI 改梗图片仅实时转发至模型生成，不留存服务器；点数充值通过 Stripe 结账并由全站统一 SSO（<code>auth.aihes.dev</code>）同步。</p>
+    <div class="about-body" data-i18n-html="aboutBodyHtml">
+      <p><strong>YouGeng · Meme Lab</strong> is a search-first, zero-storage meme workbench.</p>
     </div>
   </dialog>
 

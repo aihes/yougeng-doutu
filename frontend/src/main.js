@@ -1,6 +1,19 @@
 import './style.css';
 import { renderMeme, loadImage, blobFromCanvas, downloadCanvas } from './meme.js';
 import emojiKitchen from './emoji-kitchen.json';
+import {
+  resolveInitialLang,
+  persistLang,
+  DICT,
+  EMOJI_EN_LABELS,
+  EMOJI_EN_PRESETS,
+  HOT_CHIPS,
+  REMIX_CHIPS,
+  CAPTION_MINI_PROMPTS,
+  TONE_OPTIONS,
+  SAMPLE_MEMES,
+  localizeSourceLabel,
+} from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,23 +22,50 @@ const HEART_SVG =
 const HEART_FILLED_SVG =
   '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/></svg>';
 
-const SAMPLES = [
-  { text: '问题不大\n我先躺会儿', kind: 'panda', mood: 'tired' },
-  { text: '我不理解\n但我大受震撼', kind: 'cat', mood: 'shocked' },
-  { text: '你说得对\n我选择沉默', kind: 'panda', mood: 'smug' },
-  { text: '今天也有\n好好发疯', kind: 'cat', mood: 'happy' },
-  { text: '表面稳如老狗\n内心慌得一批', kind: 'panda', mood: 'shocked' },
-  { text: '不想努力了\n想被投喂', kind: 'cat', mood: 'sad' },
-].map((x, i) => ({
-  ...x,
-  id: `sample-${i}`,
-  source: '原创模板',
-  visual: `A funny expressive ${x.kind === 'panda' ? 'panda' : 'orange cat'} looking ${x.mood}, bold black outlines, simple doodle reaction sticker, white background`,
-}));
+// ==================== I18N STATE ====================
+let currentLang = resolveInitialLang();
+let lastCatalogCount = 11265;
+
+function t(key, ...args) {
+  const table = DICT[currentLang] || DICT.en;
+  const val = table[key] ?? DICT.en[key];
+  return typeof val === 'function' ? val(...args) : val ?? key;
+}
+
+function getEmojiLabel(item) {
+  if (currentLang === 'en') return EMOJI_EN_LABELS[item.cp] || item.label;
+  return item.label;
+}
+
+function getPresetCopy(idx, p) {
+  if (currentLang === 'en' && EMOJI_EN_PRESETS[idx]) {
+    return EMOJI_EN_PRESETS[idx];
+  }
+  return p;
+}
+
+function buildSampleMemes(lang) {
+  const list = SAMPLE_MEMES[lang] || SAMPLE_MEMES.en;
+  return list.map((x, i) => ({
+    ...x,
+    id: `sample-${lang}-${i}`,
+    source: lang === 'en' ? 'Original' : '原创模板',
+    visual: `A funny expressive ${x.kind === 'panda' ? 'panda' : 'orange cat'} looking ${x.mood}, bold black outlines, simple doodle reaction sticker, white background`,
+  }));
+}
+
+function formatErr(err) {
+  if (!err) return t('apiFallbackError');
+  if (err.message === 'IMAGE_LOAD_FAILED') return t('imgLoadError');
+  if (err.message === 'IMAGE_EXPORT_FAILED') return t('imgExportError');
+  return err.message || t('apiFallbackError');
+}
 
 // ==================== STATE ====================
 let activeView = 'search';
-let aiItems = structuredClone(SAMPLES);
+let aiUsingSamples = true;
+let aiHasGenerated = false;
+let aiItems = buildSampleMemes(currentLang);
 let aiMode = 'smart';
 let aiStyle = 'mix';
 let aiBusy = false;
@@ -105,11 +145,11 @@ $('theme-toggle').onclick = () => {
 
 // ==================== UTILITIES ====================
 function toast(text) {
-  const el = $('toast');
-  el.textContent = text;
-  el.classList.add('visible');
+  const elNode = $('toast');
+  elNode.textContent = text;
+  elNode.classList.add('visible');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('visible'), 3200);
+  toastTimer = setTimeout(() => elNode.classList.remove('visible'), 3200);
 }
 
 function el(tag, className, text) {
@@ -141,7 +181,7 @@ function toggleSave(item) {
     saved.splice(index, 1);
   } else {
     if (saved.length >= 24) {
-      toast('收藏夹已满（最多 24 张），先取消几张吧');
+      toast(t('savedFullToast'));
       return false;
     }
     saved.unshift(structuredClone(item));
@@ -150,13 +190,13 @@ function toggleSave(item) {
     localStorage.setItem('yougeng-saved', JSON.stringify(saved));
   } catch {
     saved = previous;
-    toast('浏览器存储空间不足，请先下载图片');
+    toast(t('savedQuotaToast'));
     return false;
   }
   updateSavedCount();
   refreshFavButtons();
   if (activeView === 'saved') renderSavedView();
-  toast(index >= 0 ? '已取消收藏' : '已收藏到当前浏览器 ♡');
+  toast(index >= 0 ? t('savedRemovedToast') : t('savedAddedToast'));
   return index < 0;
 }
 
@@ -165,7 +205,7 @@ function refreshFavButtons() {
     const active = saved.some((x) => itemKey(x) === btn.dataset.favKey);
     btn.classList.toggle('saved', active);
     btn.setAttribute('aria-pressed', String(active));
-    btn.setAttribute('aria-label', active ? '取消收藏' : '收藏这张图');
+    btn.setAttribute('aria-label', active ? t('favRemoveAria') : t('favAddAria'));
     btn.innerHTML = active ? HEART_FILLED_SVG : HEART_SVG;
   });
 }
@@ -187,28 +227,26 @@ async function imageUrlToPngBlob(url) {
 async function copyBlobToClipboard(blobPromise, successMessage) {
   try {
     if (!navigator.clipboard?.write || !window.ClipboardItem) {
-      throw new Error('当前浏览器不支持直接复制图片，请点「保存」下载');
+      throw new Error(t('clipUnsupported'));
     }
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
     toast(successMessage);
   } catch (err) {
     toast(
       err?.name === 'NotAllowedError'
-        ? '浏览器未允许剪贴板写入，请点「保存」或长按预览图保存'
-        : err?.message || '复制失败，请点「保存」下载'
+        ? t('clipDenied')
+        : formatErr(err) || t('clipFailed')
     );
   }
 }
 
 function copyImageUrl(url, animated = false) {
   const blobPromise = imageUrlToPngBlob(url);
-  const msg = animated
-    ? '已复制首帧图片，可去微信/飞书粘贴（点「下GIF」存原动图）'
-    : '已复制图片，去微信/飞书直接粘贴';
+  const msg = animated ? t('clipCopiedGif') : t('clipCopiedStatic');
   return copyBlobToClipboard(blobPromise, msg);
 }
 
-function triggerDirectDownload(url, filename = '有梗斗图') {
+function triggerDirectDownload(url, filename = 'yougeng-meme') {
   const sep = url.includes('?') ? '&' : '?';
   const a = document.createElement('a');
   a.href = `${url}${sep}download=1`;
@@ -217,7 +255,7 @@ function triggerDirectDownload(url, filename = '有梗斗图') {
   document.body.append(a);
   a.click();
   a.remove();
-  toast('已开始下载原图');
+  toast(t('downloadStarted'));
 }
 
 // ==================== VIEW NAVIGATION ====================
@@ -252,10 +290,11 @@ $('about').onclick = () => $('about-dialog').showModal();
 // ==================== MEDIA MEME CARD (Search / Trending / Saved Image) ====================
 function createMediaCard(rawItem) {
   const origin = rawItem.originUrl || rawItem.sourceUrl || (typeof rawItem.source === 'string' && rawItem.source.startsWith('http') ? rawItem.source : '');
-  const sourceLabel = rawItem.sourceName || (typeof rawItem.source === 'string' && !rawItem.source.startsWith('http') ? rawItem.source : 'ChineseBQB');
+  const rawSourceLabel = rawItem.sourceName || (typeof rawItem.source === 'string' && !rawItem.source.startsWith('http') ? rawItem.source : 'ChineseBQB');
+  const sourceLabel = localizeSourceLabel(rawSourceLabel, currentLang);
   const imageUrl = rawItem.url || rawItem.image;
   const animated = Boolean(rawItem.animated);
-  const title = rawItem.title || rawItem.text || '斗图表情';
+  const title = rawItem.title || rawItem.text || t('cardDefaultTitle');
 
   const editorData = {
     id: String(rawItem.id || crypto.randomUUID()),
@@ -275,7 +314,7 @@ function createMediaCard(rawItem) {
 
   const mediaBtn = el('button', 'card-media');
   mediaBtn.type = 'button';
-  mediaBtn.setAttribute('aria-label', `编辑斗图：${title}`);
+  mediaBtn.setAttribute('aria-label', t('cardEditAria', title));
 
   const img = el('img');
   img.src = imageUrl;
@@ -290,19 +329,23 @@ function createMediaCard(rawItem) {
       }, 350);
       return;
     }
-    mediaBtn.replaceChildren(el('span', 'meme-error', '素材暂时加载失败\n点此打开编辑器重试'));
+    mediaBtn.replaceChildren(el('span', 'meme-error', t('cardMediaError')));
   };
   mediaBtn.append(img);
 
   // Corner badge
-  if (rawItem.sourceType === 'klipy' || sourceLabel.startsWith('KLIPY')) {
-    mediaBtn.append(el('span', 'card-badge badge-klipy', rawItem.mediaKind === 'sticker' ? '贴纸' : 'KLIPY GIF'));
+  if (rawItem.sourceType === 'klipy' || rawSourceLabel.startsWith('KLIPY')) {
+    mediaBtn.append(
+      el('span', 'card-badge badge-klipy', rawItem.mediaKind === 'sticker' ? t('cardBadgeSticker') : 'KLIPY GIF')
+    );
   } else if (animated) {
     mediaBtn.append(el('span', 'card-badge badge-gif', 'GIF'));
-  } else if (rawItem.sourceType === 'emoji' || sourceLabel === 'Emoji Kitchen') {
+  } else if (rawItem.sourceType === 'emoji' || rawSourceLabel === 'Emoji Kitchen') {
     mediaBtn.append(el('span', 'card-badge badge-emoji', 'Emoji'));
   } else if (rawItem.sourceType === 'global') {
-    mediaBtn.append(el('span', 'card-badge badge-global', sourceLabel === 'justmeme.wtf' ? '全球热梗' : sourceLabel));
+    mediaBtn.append(
+      el('span', 'card-badge badge-global', rawSourceLabel === 'justmeme.wtf' ? t('cardBadgeGlobal') : sourceLabel)
+    );
   }
 
   mediaBtn.onclick = () => openEditor(editorData);
@@ -325,20 +368,20 @@ function createMediaCard(rawItem) {
 
   const actions = el('div', 'card-actions');
 
-  const copyBtn = el('button', 'act-btn act-copy', '复制');
+  const copyBtn = el('button', 'act-btn act-copy', t('cardCopy'));
   copyBtn.type = 'button';
-  copyBtn.title = animated ? '复制静态首帧图片到剪贴板' : '一键复制图片到剪贴板';
+  copyBtn.title = animated ? t('cardCopyTitleGif') : t('cardCopyTitleStatic');
   copyBtn.onclick = () => copyImageUrl(imageUrl, animated);
   actions.append(copyBtn);
 
-  const editBtn = el('button', 'act-btn', '改字');
+  const editBtn = el('button', 'act-btn', t('cardCaption'));
   editBtn.type = 'button';
   editBtn.onclick = () => openEditor(editorData);
   actions.append(editBtn);
 
-  const saveBtn = el('button', 'act-btn', animated ? '下GIF' : '保存');
+  const saveBtn = el('button', 'act-btn', animated ? t('cardGif') : t('cardSave'));
   saveBtn.type = 'button';
-  saveBtn.title = animated ? '下载原始 GIF 动图' : '下载原图';
+  saveBtn.title = animated ? t('cardSaveTitleGif') : t('cardSaveTitleStatic');
   saveBtn.onclick = () => triggerDirectDownload(imageUrl, title);
   actions.append(saveBtn);
 
@@ -348,7 +391,7 @@ function createMediaCard(rawItem) {
   favBtn.type = 'button';
   favBtn.dataset.favKey = favKey;
   favBtn.innerHTML = savedNow ? HEART_FILLED_SVG : HEART_SVG;
-  favBtn.setAttribute('aria-label', savedNow ? '取消收藏' : '收藏这张图');
+  favBtn.setAttribute('aria-label', savedNow ? t('favRemoveAria') : t('favAddAria'));
   favBtn.setAttribute('aria-pressed', String(savedNow));
   favBtn.onclick = () => toggleSave(editorData);
   actions.append(favBtn);
@@ -356,9 +399,9 @@ function createMediaCard(rawItem) {
   card.append(actions);
 
   const remixRow = el('div', 'card-remix-row');
-  const remixBtn = el('button', 'act-remix-btn', '✨ AI 改梗');
+  const remixBtn = el('button', 'act-remix-btn', t('cardRemix'));
   remixBtn.type = 'button';
-  remixBtn.title = '用 Nano Banana 3 图生图改梗或一键做透明贴纸';
+  remixBtn.title = t('cardRemixTitle');
   remixBtn.onclick = () =>
     openInRemixStudio({
       url: imageUrl,
@@ -383,6 +426,26 @@ function renderSkeletons(container, count = 10) {
 }
 
 // ==================== VIEW 1: TRENDING & SEARCH ====================
+function renderHotChips() {
+  const box = $('hot-chips');
+  if (!box) return;
+  const list = HOT_CHIPS[currentLang] || HOT_CHIPS.en;
+  const currentQ = ($('search-query')?.value || '').trim();
+  const frag = document.createDocumentFragment();
+  for (const label of list) {
+    const btn = el('button', `chip${currentQ === label ? ' active' : ''}`, label);
+    btn.type = 'button';
+    btn.dataset.hot = label;
+    btn.onclick = () => {
+      $('search-query').value = label;
+      setActiveSourceTab('all');
+      search(false);
+    };
+    frag.append(btn);
+  }
+  box.replaceChildren(frag);
+}
+
 function updateHotChipState(query) {
   const q = (query || '').trim();
   document.querySelectorAll('#hot-chips .chip').forEach((chip) => {
@@ -412,27 +475,36 @@ async function loadTrending(seed = trendingSeed) {
   renderSkeletons(container, 10);
 
   try {
-    const res = await fetch(`/api/trending?seed=${encodeURIComponent(seed)}`, {
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error('热梗加载失败');
+    const res = await fetch(
+      `/api/trending?seed=${encodeURIComponent(seed)}&lang=${encodeURIComponent(currentLang)}`,
+      { signal: AbortSignal.timeout(15000) }
+    );
+    if (!res.ok) throw new Error('trending_failed');
     const data = await res.json();
     if (rev !== trendingRevision) return;
 
     if (data.catalogCount) {
-      $('archive-size').textContent = `${data.catalogCount.toLocaleString()}+ 中文表情 · KLIPY 百万动图/贴纸 · 全球梗图`;
+      lastCatalogCount = data.catalogCount;
+      $('archive-size').textContent = t('archiveSizeFmt', data.catalogCount.toLocaleString());
     }
     const parts = [];
-    if (data.sources?.cn) parts.push(`中文精选 ${data.sources.cn}`);
-    if (data.sources?.klipy) parts.push(`KLIPY 动图 ${data.sources.klipy}`);
-    if (data.sources?.reddit) parts.push(`全球热梗 ${data.sources.reddit}`);
-    if (parts.length) $('trending-sub').textContent = parts.join(' · ');
+    if (currentLang === 'en') {
+      if (data.sources?.klipy) parts.push(t('trendingPartKlipy', data.sources.klipy));
+      if (data.sources?.global) parts.push(t('trendingPartGlobal', data.sources.global));
+      if (data.sources?.reddit) parts.push(t('trendingPartReddit', data.sources.reddit));
+      if (data.sources?.cn) parts.push(t('trendingPartCn', data.sources.cn));
+    } else {
+      if (data.sources?.cn) parts.push(t('trendingPartCn', data.sources.cn));
+      if (data.sources?.klipy) parts.push(t('trendingPartKlipy', data.sources.klipy));
+      if (data.sources?.reddit) parts.push(t('trendingPartReddit', data.sources.reddit));
+    }
+    $('trending-sub').textContent = parts.length ? parts.join(' · ') : t('trendingSubDefault');
 
     const cards = (data.items || []).map(createMediaCard);
     container.replaceChildren(...cards);
   } catch {
     if (rev === trendingRevision) {
-      container.replaceChildren(el('p', 'search-status', '今日热梗暂时没拉取到，请点「换一批」或直接搜索关键词。'));
+      container.replaceChildren(el('p', 'search-status', t('trendingLoadError')));
     }
   } finally {
     if (rev === trendingRevision) btn.disabled = false;
@@ -463,15 +535,15 @@ function renderExpandedTerms(expandedTerms, aiExpanded) {
   const box = $('expanded-terms');
   if (!box) return;
   const zh = Array.isArray(expandedTerms?.zh) ? expandedTerms.zh.slice(0, 8) : [];
-  const en = Array.isArray(expandedTerms?.en) ? expandedTerms.en.slice(0, 3) : [];
-  const terms = [...zh, ...en];
+  const en = Array.isArray(expandedTerms?.en) ? expandedTerms.en.slice(0, 6) : [];
+  const terms = currentLang === 'en' ? (en.length ? en : zh.slice(0, 4)) : [...zh, ...en.slice(0, 3)];
   if (!terms.length) {
     box.hidden = true;
     box.replaceChildren();
     return;
   }
   const frag = document.createDocumentFragment();
-  frag.append(el('span', 'expanded-label', aiExpanded ? '✦ AI 联想热词' : '✦ 相关热词'));
+  frag.append(el('span', 'expanded-label', aiExpanded ? t('expandedAiLabel') : t('expandedRelatedLabel')));
   for (const term of terms) {
     const btn = el('button', 'term-pill', term);
     btn.type = 'button';
@@ -507,20 +579,21 @@ async function search(more = false) {
     renderSkeletons($('archive-results'), 10);
   }
 
-  $('search-status').textContent = more ? '正在加载更多表情…' : `正在多源检索「${q}」…`;
+  $('search-status').textContent = more ? t('searchingMore') : t('searchingFor', q);
   $('load-more').disabled = true;
 
   try {
     const res = await fetch(
-      `/api/search?q=${encodeURIComponent(searchQuery)}&offset=${offset}&source=${encodeURIComponent(searchSource)}`,
+      `/api/search?q=${encodeURIComponent(searchQuery)}&offset=${offset}&source=${encodeURIComponent(searchSource)}&lang=${encodeURIComponent(currentLang)}`,
       { signal: AbortSignal.timeout(15000) }
     );
-    if (!res.ok) throw new Error('图库暂时没接上');
+    if (!res.ok) throw new Error('search_failed');
     const data = await res.json();
     if (rev !== searchRevision) return;
 
     if (data.catalogCount) {
-      $('archive-size').textContent = `${data.catalogCount.toLocaleString()}+ 中文表情 · KLIPY 百万动图/贴纸 · 全球梗图`;
+      lastCatalogCount = data.catalogCount;
+      $('archive-size').textContent = t('archiveSizeFmt', data.catalogCount.toLocaleString());
     }
     updateSourceCounts(data.counts);
     renderExpandedTerms(data.expandedTerms, data.aiExpanded);
@@ -533,27 +606,27 @@ async function search(more = false) {
     searchTotal = data.total || 0;
 
     const sourceNames = {
-      all: '全部来源',
-      cn: '中文表情',
-      gif: '动图 GIF',
-      klipy: 'KLIPY 动图',
-      global: '全球梗图',
+      all: t('sourceAll'),
+      cn: t('sourceCn'),
+      gif: t('sourceGif'),
+      klipy: t('sourceKlipy'),
+      global: t('sourceGlobal'),
     };
-    const label = sourceNames[searchSource] || '全部来源';
+    const label = sourceNames[searchSource] || t('sourceAll');
 
     $('search-status').textContent = data.total
-      ? `[${label}] 找到 ${data.total} 张相关表情，已展示 ${searchOffset} 张${data.aiExpanded ? ' · 已启用 AI 双语扩词' : ''}`
-      : `[${label}] 暂时没有匹配的素材，可以切换其他来源标签或点下方让 AI 现造一组。`;
+      ? t('searchStatusFound', label, data.total, searchOffset, Boolean(data.aiExpanded))
+      : t('searchStatusEmpty', label);
 
     const remaining = Math.max(0, searchTotal - searchOffset);
-    $('load-more').textContent = remaining > 0 ? `加载更多（还有 ${remaining} 张）↓` : '加载更多 ↓';
+    $('load-more').textContent = remaining > 0 ? t('loadMoreRemaining', remaining) : t('loadMore');
     $('load-more').hidden = !data.hasMore;
 
     $('handoff-query').textContent = searchQuery;
     $('ai-handoff-banner').hidden = false;
   } catch {
     if (rev === searchRevision) {
-      $('search-status').textContent = '搜图接口暂时没响应，请稍后重试。';
+      $('search-status').textContent = t('searchError');
       if (!more) $('archive-results').replaceChildren();
     }
   } finally {
@@ -581,14 +654,6 @@ $('search-clear').onclick = () => {
 
 $('back-to-trending').onclick = () => resetToTrending();
 $('load-more').onclick = () => search(true);
-
-document.querySelectorAll('#hot-chips .chip').forEach((chip) => {
-  chip.onclick = () => {
-    $('search-query').value = chip.dataset.hot;
-    setActiveSourceTab('all');
-    search(false);
-  };
-});
 
 document.querySelectorAll('#source-tabs [data-source]').forEach((btn) => {
   btn.onclick = () => {
@@ -640,52 +705,88 @@ function setAiStatus(text, type = '') {
   elNode.className = `status-banner${type ? ` ${type}` : ''}`;
 }
 
+function renderCaptionMiniPrompts() {
+  const box = $('caption-mini-prompts');
+  if (!box) return;
+  const list = CAPTION_MINI_PROMPTS[currentLang] || CAPTION_MINI_PROMPTS.en;
+  const frag = document.createDocumentFragment();
+  frag.append(el('span', '', t('captionTryPrefix')));
+  for (const item of list) {
+    const btn = el('button', '', item.label);
+    btn.type = 'button';
+    btn.onclick = () => {
+      $('prompt').value = item.prompt;
+      $('prompt').dispatchEvent(new Event('input'));
+      $('prompt').focus();
+    };
+    frag.append(btn);
+  }
+  box.replaceChildren(frag);
+}
+
+function renderToneOptions() {
+  const select = $('tone');
+  if (!select) return;
+  const prevIdx = Math.max(0, select.selectedIndex);
+  const opts = TONE_OPTIONS[currentLang] || TONE_OPTIONS.en;
+  const frag = document.createDocumentFragment();
+  opts.forEach((label) => {
+    const o = document.createElement('option');
+    o.value = label;
+    o.textContent = label;
+    frag.append(o);
+  });
+  select.replaceChildren(frag);
+  select.selectedIndex = Math.min(prevIdx, opts.length - 1);
+}
+
 async function createCanvasCard(item) {
   const card = el('article', 'meme-card');
   const mediaBtn = el('button', 'card-media');
   mediaBtn.type = 'button';
-  mediaBtn.setAttribute('aria-label', `编辑斗图：${item.text || item.title || '我的图片'}`);
+  mediaBtn.setAttribute('aria-label', t('cardEditAria', item.text || item.title || t('cardDefaultTitle')));
 
   const canvas = el('canvas');
   canvas.width = 512;
   canvas.height = 512;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', item.text || item.title || '斗图');
+  canvas.setAttribute('aria-label', item.text || item.title || t('cardDefaultTitle'));
   mediaBtn.append(canvas);
   mediaBtn.onclick = () => openEditor(item);
   card.append(mediaBtn);
 
   const meta = el('div', 'card-meta');
-  const titleText = (item.text || item.title || '原创斗图').replace(/\n/g, ' · ');
+  const titleText = (item.text || item.title || t('cardDefaultTitle')).replace(/\n/g, ' · ');
   const titleEl = el('span', 'card-title', titleText);
   titleEl.title = titleText;
-  meta.append(titleEl, el('span', 'card-src', item.source || '原创模板'));
+  const srcText = localizeSourceLabel(item.source || (currentLang === 'en' ? 'Original' : '原创模板'), currentLang);
+  meta.append(titleEl, el('span', 'card-src', srcText));
   card.append(meta);
 
   const actions = el('div', 'card-actions');
 
-  const copyBtn = el('button', 'act-btn act-copy', '复制');
+  const copyBtn = el('button', 'act-btn act-copy', t('cardCopy'));
   copyBtn.type = 'button';
   copyBtn.onclick = () => {
     const p = renderMeme(canvas, item, item.settings).then(() => blobFromCanvas(canvas));
-    copyBlobToClipboard(p, '已复制图片，去微信/飞书直接粘贴');
+    copyBlobToClipboard(p, t('clipCopiedStatic'));
   };
   actions.append(copyBtn);
 
-  const editBtn = el('button', 'act-btn', '改字');
+  const editBtn = el('button', 'act-btn', t('cardCaption'));
   editBtn.type = 'button';
   editBtn.onclick = () => openEditor(item);
   actions.append(editBtn);
 
-  const saveBtn = el('button', 'act-btn', '保存');
+  const saveBtn = el('button', 'act-btn', t('cardSave'));
   saveBtn.type = 'button';
   saveBtn.onclick = async () => {
     try {
       await renderMeme(canvas, item, item.settings);
-      await downloadCanvas(canvas);
-      toast('图片已开始下载');
+      await downloadCanvas(canvas, currentLang === 'en' ? 'yougeng-meme' : '有梗斗图');
+      toast(t('downloadStarted'));
     } catch (err) {
-      toast(err.message);
+      toast(formatErr(err));
     }
   };
   actions.append(saveBtn);
@@ -696,7 +797,7 @@ async function createCanvasCard(item) {
   favBtn.type = 'button';
   favBtn.dataset.favKey = fk;
   favBtn.innerHTML = savedNow ? HEART_FILLED_SVG : HEART_SVG;
-  favBtn.setAttribute('aria-label', savedNow ? '取消收藏' : '收藏这张图');
+  favBtn.setAttribute('aria-label', savedNow ? t('favRemoveAria') : t('favAddAria'));
   favBtn.setAttribute('aria-pressed', String(savedNow));
   favBtn.onclick = () => toggleSave(item);
   actions.append(favBtn);
@@ -704,23 +805,23 @@ async function createCanvasCard(item) {
   card.append(actions);
 
   const remixRow = el('div', 'card-remix-row');
-  const remixBtn = el('button', 'act-remix-btn', '✨ AI 改梗');
+  const remixBtn = el('button', 'act-remix-btn', t('cardRemix'));
   remixBtn.type = 'button';
-  remixBtn.title = '以此图进入 AI 改梗 / 透明贴纸工坊';
+  remixBtn.title = t('cardRemixTitle');
   remixBtn.onclick = async () => {
     try {
       await renderMeme(canvas, item, item.settings);
       const dataUrl = canvas.toDataURL('image/png');
       openInRemixStudio({
         dataUrl,
-        title: (item.text || item.title || '原创斗图').replace(/\n/g, ' '),
-        source: item.source || '原创模板',
+        title: (item.text || item.title || t('cardDefaultTitle')).replace(/\n/g, ' '),
+        source: srcText,
       });
     } catch {
       openInRemixStudio({
         url: item.image || null,
-        title: (item.text || item.title || '原创斗图').replace(/\n/g, ' '),
-        source: item.source || '原创模板',
+        title: (item.text || item.title || t('cardDefaultTitle')).replace(/\n/g, ' '),
+        source: srcText,
       });
     }
   };
@@ -728,13 +829,13 @@ async function createCanvasCard(item) {
   card.append(remixRow);
 
   renderMeme(canvas, item, item.settings).catch(async () => {
-    if (item.source === '经典梗图') {
+    if (item.source === '经典梗图' || item.source === 'Classic') {
       item.image = null;
       item.kind = 'panda';
-      item.source = '原创替补';
+      item.source = currentLang === 'en' ? 'Original' : '原创替补';
       await renderMeme(canvas, item, item.settings);
     } else {
-      mediaBtn.replaceChildren(el('span', 'meme-error', '图片加载失败\n点开可重试'));
+      mediaBtn.replaceChildren(el('span', 'meme-error', t('cardMediaError')));
     }
   });
 
@@ -748,7 +849,18 @@ async function renderAiGrid() {
 
 function configureStyle(list) {
   return list.map((item, i) => {
-    const next = { ...item, id: `${Date.now()}-${i}`, source: aiMode === 'literal' ? '原话上图' : '原创模板' };
+    const next = {
+      ...item,
+      id: `${Date.now()}-${i}`,
+      source:
+        aiMode === 'literal'
+          ? currentLang === 'en'
+            ? 'Direct Text'
+            : '原话上图'
+          : currentLang === 'en'
+            ? 'Original'
+            : '原创模板',
+    };
     if (aiStyle === 'panda' || aiStyle === 'cat') {
       next.kind = aiStyle;
       const subject = aiStyle === 'cat' ? 'orange cat' : 'panda';
@@ -757,7 +869,7 @@ function configureStyle(list) {
     if (aiStyle === 'classic') {
       const ids = ['fine', 'doge', 'fry', 'buzz', 'drake', 'success'];
       next.image = `/api/template?id=${ids[(i + variation) % ids.length]}`;
-      next.source = '经典梗图';
+      next.source = currentLang === 'en' ? 'Classic' : '经典梗图';
       next.sourceUrl = 'https://memegen.link';
     }
     return next;
@@ -772,7 +884,7 @@ async function postApi(path, data, timeout = 36000) {
     signal: AbortSignal.timeout(timeout),
   });
   const result = await res.json();
-  if (!res.ok) throw new Error(result.error || '暂时没接上，请再试一次');
+  if (!res.ok) throw new Error(result.error || t('apiFallbackError'));
   return result;
 }
 
@@ -780,7 +892,7 @@ async function generate() {
   const text = $('prompt').value.trim();
   if (!text) {
     $('prompt').focus();
-    toast('先写一句话，让我接招');
+    toast(t('captionPromptEmptyToast'));
     return;
   }
   if (aiBusy) return;
@@ -788,8 +900,8 @@ async function generate() {
   aiBusy = true;
   $('generate').disabled = true;
   $('shuffle').disabled = true;
-  $('generate').querySelector('span').textContent = aiMode === 'literal' ? '正在把原话放上图…' : 'AI 正在写梗…';
-  setAiStatus(aiMode === 'literal' ? '正在排版你的台词…' : '正在理解你的意思，生成 6 种接招姿势…');
+  $('generate-label').textContent = aiMode === 'literal' ? t('captionGeneratingLiteral') : t('captionGeneratingSmart');
+  setAiStatus(aiMode === 'literal' ? t('captionStatusLiteral') : t('captionStatusSmart'));
   $('results-panel').classList.add('busy');
 
   try {
@@ -798,19 +910,22 @@ async function generate() {
       mode: aiMode,
       tone: $('tone').value,
       variation: variation++,
+      lang: currentLang,
     });
+    aiUsingSamples = false;
+    aiHasGenerated = true;
     aiItems = configureStyle(data.items);
     await renderAiGrid();
-    $('results-title').textContent = '你的斗图，已就位';
-    $('results-subtitle').textContent = `${data.source} · 6 种接招姿势，直接复制或改字。`;
+    $('results-title').textContent = t('captionResultsDoneTitle');
+    $('results-subtitle').textContent = t('captionResultsDoneSub', localizeSourceLabel(data.source, currentLang));
     setAiStatus(data.notice || '');
   } catch (err) {
-    setAiStatus(err.name === 'TimeoutError' ? '这次灵感来得有点慢，点「换一组」再试。' : err.message, 'error');
+    setAiStatus(err.name === 'TimeoutError' ? t('captionTimeoutErr') : formatErr(err), 'error');
   } finally {
     aiBusy = false;
     $('generate').disabled = false;
     $('shuffle').disabled = false;
-    $('generate').querySelector('span').textContent = '再来一组';
+    $('generate-label').textContent = t('captionGenerateAgainBtn');
     $('results-panel').classList.remove('busy');
   }
 }
@@ -831,20 +946,12 @@ $('prompt').onkeydown = (e) => {
   }
 };
 
-document.querySelectorAll('[data-prompt]').forEach((btn) => {
-  btn.onclick = () => {
-    $('prompt').value = btn.dataset.prompt;
-    $('prompt').dispatchEvent(new Event('input'));
-    $('prompt').focus();
-  };
-});
-
 document.querySelectorAll('[data-mode]').forEach((btn) => {
   btn.onclick = () => {
     aiMode = btn.dataset.mode;
     document.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-selected', String(x === btn)));
     $('tone').disabled = aiMode === 'literal';
-    $('generate').querySelector('span').textContent = aiMode === 'literal' ? '原话直接上图' : '给我整一组';
+    $('generate-label').textContent = aiMode === 'literal' ? t('captionGenerateLiteralBtn') : t('captionGenerateBtn');
   };
 });
 
@@ -860,9 +967,11 @@ $('shuffle').onclick = () => {
     generate();
   } else {
     variation++;
-    aiItems = configureStyle([...SAMPLES.slice(variation % 6), ...SAMPLES.slice(0, variation % 6)]);
+    const samples = buildSampleMemes(currentLang);
+    aiUsingSamples = true;
+    aiItems = configureStyle([...samples.slice(variation % 6), ...samples.slice(0, variation % 6)]);
     renderAiGrid();
-    toast('已换一组热身表情');
+    toast(t('captionShuffleWarmToast'));
   }
 };
 
@@ -871,11 +980,11 @@ $('upload').onchange = async () => {
   if (!file) return;
   $('upload').value = '';
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-    toast('请上传 PNG、JPG 或 WebP 图片');
+    toast(t('captionUploadTypeToast'));
     return;
   }
   if (file.size > 12 * 1024 * 1024) {
-    toast('图片请小于 12MB');
+    toast(t('captionUploadSizeToast'));
     return;
   }
   const url = URL.createObjectURL(file);
@@ -888,17 +997,18 @@ $('upload').onchange = async () => {
     canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
     const item = {
       id: crypto.randomUUID(),
-      text: $('prompt').value.trim().slice(0, 60) || '此刻的我',
+      text: $('prompt').value.trim().slice(0, 60) || t('captionUploadDefaultText'),
       image: canvas.toDataURL('image/jpeg', 0.88),
-      source: '我的上传',
+      source: currentLang === 'en' ? 'Uploaded' : '我的上传',
       mood: 'smug',
       kind: 'cat',
     };
+    aiUsingSamples = false;
     aiItems = [item, ...aiItems.slice(0, 5)];
     await renderAiGrid();
     await openEditor(item);
   } catch {
-    toast('图片没有成功读取，请换一张试试');
+    toast(t('captionUploadErrToast'));
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -917,28 +1027,32 @@ function getEkProxyUrl(a, b) {
   return `/api/proxy?url=${encodeURIComponent(full)}`;
 }
 
-function findMatchingPreset(a, b) {
-  return emojiKitchen.presets.find(
+function findMatchingPresetEntry(a, b) {
+  const idx = emojiKitchen.presets.findIndex(
     (p) => (p.left === a && p.right === b) || (p.left === b && p.right === a)
   );
+  if (idx < 0) return null;
+  return { idx, preset: getPresetCopy(idx, emojiKitchen.presets[idx]) };
 }
 
 function currentEkItem() {
   const leftObj = emojiKitchen.emojis[ekLeft];
   const rightObj = emojiKitchen.emojis[ekRight];
-  const preset = findMatchingPreset(ekLeft, ekRight);
+  const matched = findMatchingPresetEntry(ekLeft, ekRight);
   const proxyUrl = getEkProxyUrl(ekLeft, ekRight);
   return {
     id: `ek-${ekLeft}-${ekRight}`,
     text: '',
-    title: preset ? `${preset.title} (${leftObj.emoji}+${rightObj.emoji})` : `${leftObj.emoji} + ${rightObj.emoji} 混搭`,
+    title: matched
+      ? `${matched.preset.title} (${leftObj.emoji}+${rightObj.emoji})`
+      : t('ekItemTitleFallback', leftObj.emoji, rightObj.emoji),
     image: proxyUrl,
     originalUrl: proxyUrl,
     animated: false,
     source: 'Emoji Kitchen',
     sourceType: 'emoji',
     sourceUrl: 'https://emojikitchen.dev',
-    presetCaption: preset?.caption || '',
+    presetCaption: matched?.preset?.caption || '',
     kind: 'cat',
     mood: 'happy',
   };
@@ -948,26 +1062,28 @@ function updateEkFavButton() {
   const btn = $('ek-fav');
   if (!btn) return;
   const savedNow = isSaved(currentEkItem());
-  btn.textContent = savedNow ? '♥ 已收藏' : '♡ 收藏';
+  btn.textContent = savedNow ? t('remixFavSaved') : t('remixFavSave');
 }
 
 function renderEmojiKitchen() {
   const leftObj = emojiKitchen.emojis[ekLeft];
   const rightObj = emojiKitchen.emojis[ekRight];
-  const preset = findMatchingPreset(ekLeft, ekRight);
+  const leftLabel = getEmojiLabel(leftObj);
+  const rightLabel = getEmojiLabel(rightObj);
+  const matched = findMatchingPresetEntry(ekLeft, ekRight);
   const proxyUrl = getEkProxyUrl(ekLeft, ekRight);
 
-  $('ek-stats').textContent = `${emojiKitchen.emojis.length} 个高频 Emoji · ${emojiKitchen.totalCombos} 种官方认证组合`;
-  $('ek-left-label').textContent = `${leftObj.emoji} ${leftObj.label}`;
-  $('ek-right-label').textContent = `${rightObj.emoji} ${rightObj.label}`;
+  $('ek-stats').textContent = t('ekStatsFmt', emojiKitchen.emojis.length, emojiKitchen.totalCombos);
+  $('ek-left-label').textContent = `${leftObj.emoji} ${leftLabel}`;
+  $('ek-right-label').textContent = `${rightObj.emoji} ${rightLabel}`;
   $('ek-formula-text').textContent = `${leftObj.emoji} + ${rightObj.emoji}`;
-  $('ek-preset-name').textContent = preset ? preset.title : `${leftObj.label} × ${rightObj.label}`;
+  $('ek-preset-name').textContent = matched ? matched.preset.title : `${leftLabel} × ${rightLabel}`;
 
   const img = $('ek-preview-img');
   if (proxyUrl && img.getAttribute('src') !== proxyUrl) {
     img.src = proxyUrl;
-    img.alt = `${leftObj.label}与${rightObj.label}混搭贴纸`;
   }
+  img.alt = t('ekPreviewAlt', leftLabel, rightLabel);
 
   // Update preset chips active state
   document.querySelectorAll('#ek-presets .ek-preset-chip').forEach((chip, idx) => {
@@ -996,10 +1112,11 @@ function renderEmojiKitchen() {
 function initEmojiKitchen() {
   // Build preset chips
   const presetFrag = document.createDocumentFragment();
-  emojiKitchen.presets.forEach((p) => {
+  emojiKitchen.presets.forEach((p, idx) => {
     const le = emojiKitchen.emojis[p.left];
     const re = emojiKitchen.emojis[p.right];
-    const btn = el('button', 'ek-preset-chip', `${le.emoji}${re.emoji} ${p.title}`);
+    const copy = getPresetCopy(idx, p);
+    const btn = el('button', 'ek-preset-chip', `${le.emoji}${re.emoji} ${copy.title}`);
     btn.type = 'button';
     btn.onclick = () => {
       ekLeft = p.left;
@@ -1014,11 +1131,12 @@ function initEmojiKitchen() {
   const leftFrag = document.createDocumentFragment();
   const rightFrag = document.createDocumentFragment();
   emojiKitchen.emojis.forEach((item, idx) => {
+    const label = getEmojiLabel(item);
     const lb = el('button', 'ek-cell', item.emoji);
     lb.type = 'button';
-    lb.title = item.label;
+    lb.title = label;
     lb.setAttribute('role', 'option');
-    lb.setAttribute('aria-label', `左侧选择 ${item.label}`);
+    lb.setAttribute('aria-label', t('ekLeftOptAria', label));
     lb.onclick = () => {
       ekLeft = idx;
       if (!getComboSuffix(ekLeft, ekRight)) {
@@ -1031,9 +1149,9 @@ function initEmojiKitchen() {
 
     const rb = el('button', 'ek-cell', item.emoji);
     rb.type = 'button';
-    rb.title = item.label;
+    rb.title = label;
     rb.setAttribute('role', 'option');
-    rb.setAttribute('aria-label', `右侧选择 ${item.label}`);
+    rb.setAttribute('aria-label', t('ekRightOptAria', label));
     rb.onclick = () => {
       if (!getComboSuffix(ekLeft, idx)) return;
       ekRight = idx;
@@ -1065,9 +1183,11 @@ function initEmojiKitchen() {
 
   $('ek-caption').onclick = () => {
     const item = currentEkItem();
+    const leftLabel = getEmojiLabel(emojiKitchen.emojis[ekLeft]);
+    const rightLabel = getEmojiLabel(emojiKitchen.emojis[ekRight]);
     openEditor({
       ...item,
-      text: item.presetCaption || `${emojiKitchen.emojis[ekLeft].label}但${emojiKitchen.emojis[ekRight].label}`,
+      text: item.presetCaption || t('ekCaptionJoin', leftLabel, rightLabel),
     });
   };
 
@@ -1095,7 +1215,6 @@ async function renderSavedView() {
   }
   const cards = await Promise.all(
     saved.map((item) => {
-      // If item has custom text or no image (vector character), render as canvas card; otherwise crisp media card
       if (!item.image || item.text) return createCanvasCard(item);
       return createMediaCard(item);
     })
@@ -1134,21 +1253,26 @@ async function renderEditor() {
       const png = scratch.toDataURL('image/png');
       $('editor-image').src = png;
       $('download').href = png;
+      $('download').setAttribute('download', t('editorDownloadName'));
       $('download').setAttribute('aria-disabled', 'false');
       $('copy-image').disabled = false;
       return true;
     }
   } catch (err) {
-    if (rev === editorRevision) toast(err.message);
+    if (rev === editorRevision) toast(formatErr(err));
   }
   return false;
 }
 
 function updateEditorSource() {
   const source = $('editor-source');
-  source.replaceChildren(document.createTextNode(`来源：${currentEditor.item.source || '原创模板'}`));
+  const label = localizeSourceLabel(
+    currentEditor.item.source || (currentLang === 'en' ? 'Original' : '原创模板'),
+    currentLang
+  );
+  source.replaceChildren(document.createTextNode(t('editorSourcePrefix', label)));
   if (currentEditor.item.sourceUrl) {
-    const link = el('a', '', '查看原处 ↗');
+    const link = el('a', '', t('editorViewOriginal'));
     link.href = currentEditor.item.sourceUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -1163,8 +1287,8 @@ async function openEditor(item) {
   $('font-size-value').textContent = $('font-size').value;
   $('layout').value = item.settings?.layout || 'bottom';
   $('draw-ai').disabled = false;
-  $('draw-ai').textContent = '✦ 让 AI 重新画一张';
-  $('draw-note').textContent = '按当前情绪重绘一张原创表情，约需 10–30 秒。';
+  $('draw-ai').textContent = t('editorDrawBtn');
+  $('draw-note').textContent = t('editorDrawNote');
 
   document.querySelectorAll('[data-bg]').forEach((btn) => {
     btn.classList.toggle('selected', btn.dataset.bg === (item.settings?.bg || '#ffffff'));
@@ -1202,11 +1326,11 @@ $('download').onclick = (e) => {
     e.preventDefault();
     return;
   }
-  toast('高清 PNG 已开始下载');
+  toast(t('editorDownloadToast'));
 };
 
 $('copy-image').onclick = () => {
-  copyBlobToClipboard(blobFromCanvas($('editor-canvas')), '已复制图片，去微信/飞书直接粘贴');
+  copyBlobToClipboard(blobFromCanvas($('editor-canvas')), t('clipCopiedStatic'));
 };
 
 $('draw-ai').onclick = async () => {
@@ -1214,13 +1338,13 @@ $('draw-ai').onclick = async () => {
   const target = currentEditor;
   const btn = $('draw-ai');
   btn.disabled = true;
-  btn.textContent = '✦ 画师正在创作中…';
-  $('draw-note').textContent = '正在生成新的原创表情，完成后会自动更新预览。';
+  btn.textContent = t('editorDrawingBtn');
+  $('draw-note').textContent = t('editorDrawingNote');
   try {
     const result = await postApi(
       '/api/draw',
       {
-        text: target.item.text || target.item.title || '惊讶的猫猫',
+        text: target.item.text || target.item.title || 'surprised cat',
         visual:
           target.item.visual ||
           'A funny surprised orange cat reaction sticker, expressive face, white background',
@@ -1229,23 +1353,23 @@ $('draw-ai').onclick = async () => {
     );
     if (currentEditor !== target) return;
     target.item.image = result.image;
-    target.item.source = 'AI 原创';
+    target.item.source = currentLang === 'en' ? 'AI Original' : 'AI 原创';
     delete target.item.sourceUrl;
     delete target.item.animated;
     $('original-download').hidden = true;
     updateEditorSource();
     await renderEditor();
-    $('draw-note').textContent = '画好了！台词仍可自由修改，复制或下载就能用。';
-    toast('AI 原创表情已生成 ✦');
+    $('draw-note').textContent = t('editorDrawDoneNote');
+    toast(t('editorDrawDoneToast'));
   } catch (err) {
     if (currentEditor === target) {
-      $('draw-note').textContent = err.name === 'TimeoutError' ? '这次画得有点久，请稍后再试。' : err.message;
-      toast('这次没有画完，现有图片仍可下载');
+      $('draw-note').textContent = err.name === 'TimeoutError' ? t('editorDrawTimeoutErr') : formatErr(err);
+      toast(t('editorDrawFailToast'));
     }
   } finally {
     if (currentEditor === target) {
       btn.disabled = false;
-      btn.textContent = '✦ 再让 AI 画一张';
+      btn.textContent = t('editorDrawAgainBtn');
     }
   }
 };
@@ -1274,14 +1398,14 @@ document.querySelectorAll('dialog').forEach((dialog) => {
 
 $('editor-send-remix').onclick = () => {
   if (!currentEditor) return;
-  const title = (currentEditor.item.text || currentEditor.item.title || '编辑中的斗图').replace(/\n/g, ' ');
+  const title = (currentEditor.item.text || currentEditor.item.title || t('cardDefaultTitle')).replace(/\n/g, ' ');
   const dataUrl = $('editor-canvas')?.toDataURL?.('image/png') || currentEditor.item.image;
   $('editor').close();
   openInRemixStudio({
     dataUrl: dataUrl && dataUrl.startsWith('data:') ? dataUrl : null,
     url: dataUrl && !dataUrl.startsWith('data:') ? dataUrl : null,
     title,
-    source: currentEditor.item.source || '配字编辑器',
+    source: currentEditor.item.source || (currentLang === 'en' ? 'Caption Editor' : '配字编辑器'),
   });
 };
 
@@ -1345,18 +1469,18 @@ function renderAuthUI() {
     avatarEl.title = authState.email;
 
     headerCredits.textContent = String(authState.credits);
-    remixHeaderCreditsText.textContent = `当前余额 ⚡ ${authState.credits} 点`;
-    remixCostText.textContent = `消耗 1 点 · 剩余 ${authState.credits} 点`;
-    remixCostAction.textContent = authState.credits > 0 ? '充值点数' : '立即充值';
-    pricingUserInfo.textContent = `当前账号：${authState.email}`;
+    remixHeaderCreditsText.textContent = t('authHeaderBalance', authState.credits);
+    remixCostText.textContent = t('authCostBarAuthed', authState.credits);
+    remixCostAction.textContent = t('authCostBarTopup');
+    pricingUserInfo.textContent = t('authPricingAuthed', authState.email);
     pricingCredits.textContent = String(authState.credits);
   } else {
     loginBtn.hidden = false;
     accountPill.hidden = true;
-    remixHeaderCreditsText.textContent = '登录送 2 次免费体验';
-    remixCostText.textContent = '消耗 1 点 · 登录即送 2 次免费体验';
-    remixCostAction.textContent = '立即登录';
-    pricingUserInfo.textContent = '未登录 · 首次登录自动赠送 2 次免费 AI 改梗';
+    remixHeaderCreditsText.textContent = t('authHeaderUnauthTag');
+    remixCostText.textContent = t('authCostBarUnauth');
+    remixCostAction.textContent = t('authCostBarSignIn');
+    pricingUserInfo.textContent = t('authPricingUnauth');
     pricingCredits.textContent = '0';
   }
 }
@@ -1392,19 +1516,19 @@ async function fetchBillingMe() {
 }
 
 function openAihesLogin(opts = {}) {
-  trackEvent('sso_login_open', { source: opts.source || 'header' });
+  trackEvent('sso_login_open', { source: opts.source || 'header', lang: currentLang });
   const returnTo = window.location.href;
   if (window.AihesAuth && typeof window.AihesAuth.openLoginModal === 'function') {
     window.AihesAuth.openLoginModal({
       app: 'meme',
-      appName: '有梗 · 斗图工坊',
-      lang: 'zh',
-      title: opts.title || '登录有梗，领取 2 次免费 AI 改梗',
-      subtitle: opts.subtitle || '一个 aihes.dev 账号畅通全站 · 支持 Google 一键登录或邮箱验证码',
+      appName: t('brandFull'),
+      lang: currentLang,
+      title: opts.title || t('authModalTitle'),
+      subtitle: opts.subtitle || t('authModalSubtitle'),
       returnTo,
       onAuthenticated: () => {
         fetchBillingMe().then(() => {
-          toast('登录成功！已同步你的 AI 改梗点数 ⚡');
+          toast(t('authLoginSuccessToast'));
         });
       },
     });
@@ -1440,7 +1564,7 @@ async function handleLogout() {
   };
   renderAuthUI();
   identifyUser(null);
-  toast('已退出登录');
+  toast(t('authLogoutToast'));
 }
 
 function openPricingDialog(errorNotice = '') {
@@ -1459,15 +1583,15 @@ async function startStripeCheckout(packId, triggerBtn) {
     $('pricing-dialog').close();
     openAihesLogin({
       source: 'pricing',
-      title: '先登录再充值点数',
-      subtitle: '登录后点数绑定到你的账号，首次登录还免费送 2 次 AI 改梗',
+      title: t('authPricingModalTitle'),
+      subtitle: t('authPricingModalSubtitle'),
     });
     return;
   }
   const origText = triggerBtn?.textContent || '';
   if (triggerBtn) {
     triggerBtn.disabled = true;
-    triggerBtn.textContent = '正在前往 Stripe 收银台…';
+    triggerBtn.textContent = t('pricingOpeningCheckout');
   }
   trackEvent('checkout_start', { packId });
   try {
@@ -1485,11 +1609,11 @@ async function startStripeCheckout(packId, triggerBtn) {
       return;
     }
     if (!res.ok || !data?.url) {
-      throw new Error(data?.error || '创建支付会话失败，请稍后重试');
+      throw new Error(data?.error || t('pricingCheckoutFail'));
     }
     window.location.assign(data.url);
   } catch (err) {
-    errEl.textContent = err.message || '暂时无法打开收银台，请稍后重试';
+    errEl.textContent = formatErr(err) || t('pricingCheckoutFail');
     errEl.hidden = false;
   } finally {
     if (triggerBtn) {
@@ -1509,7 +1633,7 @@ async function handleCheckoutReturn() {
   window.history.replaceState({}, '', cleanUrl);
 
   if (status === 'cancel') {
-    toast('已取消本次充值，随时可再次购买');
+    toast(t('checkoutCancelToast'));
     return;
   }
 
@@ -1517,7 +1641,7 @@ async function handleCheckoutReturn() {
     const banner = $('checkout-banner');
     const bannerText = $('checkout-banner-text');
     banner.hidden = false;
-    bannerText.textContent = '正在核验 Stripe 支付订单并为你入账点数…';
+    bannerText.textContent = t('checkoutVerifying');
     try {
       const res = await fetch(`/api/billing/verify?session_id=${encodeURIComponent(sessionId)}`, {
         credentials: 'same-origin',
@@ -1526,16 +1650,15 @@ async function handleCheckoutReturn() {
       const data = await res.json();
       await fetchBillingMe();
       if (res.ok && data?.ok) {
-        const addedLabel = data.creditsAdded > 0 ? `已到账 ${data.creditsAdded} 点，` : '订单已完成入账，';
-        bannerText.textContent = `充值成功！${addedLabel}当前可用余额 ⚡ ${data.credits} 点，快去 AI 改梗吧！`;
+        bannerText.textContent = t('checkoutSuccessBanner', data.creditsAdded, data.credits);
         trackEvent('checkout_verified', { creditsAdded: data.creditsAdded, credits: data.credits });
-        toast(`充值成功！当前余额 ${data.credits} 点 ⚡`);
+        toast(t('checkoutSuccessToast', data.credits));
       } else {
-        bannerText.textContent = '支付已完成，点数正在同步中（如未更新请刷新页面）。';
+        bannerText.textContent = t('checkoutSyncing');
       }
     } catch {
       await fetchBillingMe();
-      bannerText.textContent = '支付已完成，请稍后刷新查看最新余额。';
+      bannerText.textContent = t('checkoutRefresh');
     }
   }
 }
@@ -1567,6 +1690,28 @@ document.querySelectorAll('.ai-subtab').forEach((btn) => {
   btn.onclick = () => switchAiSubtab(btn.dataset.aiSubtab);
 });
 
+function renderRemixChips() {
+  const box = $('remix-chips');
+  if (!box) return;
+  const list = REMIX_CHIPS[currentLang] || REMIX_CHIPS.en;
+  const frag = document.createDocumentFragment();
+  for (const chip of list) {
+    const btn = el('button', 'remix-chip', chip.label);
+    btn.type = 'button';
+    btn.onclick = () => {
+      $('remix-prompt').value = chip.prompt;
+      $('remix-prompt').dispatchEvent(new Event('input'));
+      if (chip.sticker) {
+        $('remix-transparent').checked = true;
+        updateRemixSubmitLabel();
+      }
+      $('remix-prompt').focus();
+    };
+    frag.append(btn);
+  }
+  box.replaceChildren(frag);
+}
+
 function setRemixStatus(text, type = '') {
   const box = $('remix-status');
   box.hidden = !text;
@@ -1576,9 +1721,7 @@ function setRemixStatus(text, type = '') {
 
 function updateRemixSubmitLabel() {
   const isSticker = $('remix-transparent').checked;
-  $('remix-submit-label').textContent = isSticker
-    ? '✨ 生成透明底贴纸（消耗 1 点）'
-    : '✨ 生成 AI 改梗（消耗 1 点）';
+  $('remix-submit-label').textContent = isSticker ? t('remixSubmitSticker') : t('remixSubmitNormal');
   if (!currentRemixResult) {
     $('remix-preview-box').classList.toggle('checkerboard', isSticker);
   }
@@ -1598,8 +1741,9 @@ function renderRemixRef() {
   preview.hidden = false;
   clearTop.hidden = false;
   $('remix-ref-img').src = remixRef.previewUrl;
-  $('remix-ref-title').textContent = remixRef.title || '已选参考图';
-  $('remix-ref-source').textContent = `${remixRef.source || '本地图片'} · 图生图改梗模式`;
+  $('remix-ref-title').textContent = remixRef.title || t('remixRefDefaultTitle');
+  const srcName = localizeSourceLabel(remixRef.source || (currentLang === 'en' ? 'Local Image' : '本地图片'), currentLang);
+  $('remix-ref-source').textContent = `${srcName} · ${t('remixRefModeSuffix')}`;
 }
 
 function clearRemixRef() {
@@ -1607,20 +1751,20 @@ function clearRemixRef() {
   renderRemixRef();
 }
 
-async function openInRemixStudio({ url = null, dataUrl = null, title = '选中的梗图', source = '本站图库', animated = false } = {}) {
+async function openInRemixStudio({ url = null, dataUrl = null, title = '', source = '', animated = false } = {}) {
+  const safeTitle = title || t('remixRefDefaultTitle');
+  const safeSource = source || (currentLang === 'en' ? 'Meme Library' : '本站图库');
   switchView('ai');
   switchAiSubtab('remix');
 
   if (dataUrl) {
-    remixRef = { imageBase64: dataUrl, previewUrl: dataUrl, title, source };
+    remixRef = { imageBase64: dataUrl, previewUrl: dataUrl, title: safeTitle, source: safeSource };
     renderRemixRef();
   } else if (url) {
-    // Render preview immediately so UI never blocks waiting on slow animated GIF downloads
-    const initialRef = { imageUrl: url, previewUrl: url, title, source };
+    const initialRef = { imageUrl: url, previewUrl: url, title: safeTitle, source: safeSource };
     remixRef = initialRef;
     renderRemixRef();
 
-    // For animated GIFs, rasterize first frame in background so Gemini gets crisp static PNG pixels
     if (animated) {
       imageUrlToPngBlob(url)
         .then((blob) => new Promise((resolve, reject) => {
@@ -1631,7 +1775,12 @@ async function openInRemixStudio({ url = null, dataUrl = null, title = '选中�
         }))
         .then((pngDataUrl) => {
           if (remixRef === initialRef) {
-            remixRef = { imageBase64: pngDataUrl, previewUrl: pngDataUrl, title, source: `${source}（首帧）` };
+            remixRef = {
+              imageBase64: pngDataUrl,
+              previewUrl: pngDataUrl,
+              title: safeTitle,
+              source: `${safeSource}${t('remixFirstFrameSuffix')}`,
+            };
             renderRemixRef();
           }
         })
@@ -1642,18 +1791,18 @@ async function openInRemixStudio({ url = null, dataUrl = null, title = '选中�
   }
   setRemixStatus('');
   $('remix-prompt').focus();
-  toast(`已导入「${title.slice(0, 16)}」到 AI 改梗工坊 ✨`);
-  trackEvent('ai_remix_preload_card', { source });
+  toast(t('remixImportedToast', safeTitle.slice(0, 18)));
+  trackEvent('ai_remix_preload_card', { source: safeSource });
 }
 
 function handleRemixFileUpload(file) {
   if (!file) return;
   if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-    toast('仅支持 PNG、JPG、WebP 或 GIF 图片');
+    toast(t('remixInvalidTypeToast'));
     return;
   }
   if (file.size > 4 * 1024 * 1024) {
-    toast('参考图片请小于 4 MB');
+    toast(t('remixTooLargeToast'));
     return;
   }
   const reader = new FileReader();
@@ -1662,13 +1811,13 @@ function handleRemixFileUpload(file) {
     remixRef = {
       imageBase64: dataUrl,
       previewUrl: dataUrl,
-      title: file.name || '本地上传图片',
-      source: '本地上传',
+      title: file.name || t('remixRefDefaultTitle'),
+      source: currentLang === 'en' ? 'Local Upload' : '本地上传',
     };
     renderRemixRef();
-    toast('参考图已就位，写一句改梗指令吧 ✨');
+    toast(t('remixRefReadyToast'));
   };
-  reader.onerror = () => toast('读取图片失败，请换一张重试');
+  reader.onerror = () => toast(t('remixReadErrToast'));
   reader.readAsDataURL(file);
 }
 
@@ -1695,7 +1844,7 @@ $('remix-clear-ref').onclick = clearRemixRef;
 $('remix-clear-ref-btn').onclick = clearRemixRef;
 $('remix-pick-from-search').onclick = () => {
   switchView('search');
-  toast('点任意表情卡片底部的「✨ AI 改梗」即可一键导入');
+  toast(t('remixPickHintToast'));
 };
 
 $('remix-prompt').oninput = () => {
@@ -1708,18 +1857,6 @@ $('remix-prompt').onkeydown = (e) => {
     submitAiRemix();
   }
 };
-
-document.querySelectorAll('#remix-chips .remix-chip').forEach((chip) => {
-  chip.onclick = () => {
-    $('remix-prompt').value = chip.dataset.remixPrompt || chip.textContent;
-    $('remix-prompt').dispatchEvent(new Event('input'));
-    if (chip.dataset.remixSticker === '1') {
-      $('remix-transparent').checked = true;
-      updateRemixSubmitLabel();
-    }
-    $('remix-prompt').focus();
-  };
-});
 
 $('remix-transparent').onchange = updateRemixSubmitLabel;
 
@@ -1740,9 +1877,9 @@ function renderRemixResult(result) {
   img.hidden = false;
   $('remix-preview-box').classList.toggle('checkerboard', Boolean(result.transparentSticker));
   $('remix-result-title').textContent = result.transparentSticker
-    ? '透明底贴纸已生成（Alpha PNG）'
-    : 'AI 改梗图已生成';
-  $('remix-result-subtitle').textContent = `指令：${result.prompt.slice(0, 60)}`;
+    ? t('remixResultTitleSticker')
+    : t('remixResultTitleNormal');
+  $('remix-result-subtitle').textContent = t('remixResultPromptPrefix', result.prompt.slice(0, 60));
 
   const noteEl = $('remix-caption-note');
   if (result.captionText) {
@@ -1765,11 +1902,17 @@ function currentRemixSavedItem() {
   return {
     id: `remix-${currentRemixResult.id || Date.now()}`,
     text: '',
-    title: currentRemixResult.prompt.slice(0, 32) || 'AI 改梗作品',
+    title: currentRemixResult.prompt.slice(0, 32) || (currentLang === 'en' ? 'AI Remix' : 'AI 改梗作品'),
     image: currentRemixResult.imageDataUrl,
     originalUrl: currentRemixResult.imageDataUrl,
     animated: false,
-    source: currentRemixResult.transparentSticker ? 'AI 透明贴纸' : 'AI 改梗',
+    source: currentRemixResult.transparentSticker
+      ? currentLang === 'en'
+        ? 'AI Sticker'
+        : 'AI 透明贴纸'
+      : currentLang === 'en'
+        ? 'AI Remix'
+        : 'AI 改梗',
     sourceType: 'ai-remix',
     kind: 'cat',
     mood: 'happy',
@@ -1780,7 +1923,7 @@ function updateRemixFavButton() {
   const btn = $('remix-fav-btn');
   const item = currentRemixSavedItem();
   if (!btn || !item) return;
-  btn.textContent = isSaved(item) ? '♥ 已收藏' : '♡ 收藏';
+  btn.textContent = isSaved(item) ? t('remixFavSaved') : t('remixFavSave');
 }
 
 function renderRemixHistory() {
@@ -1791,7 +1934,7 @@ function renderRemixHistory() {
     return;
   }
   wrap.hidden = false;
-  $('remix-history-count').textContent = `${remixHistory.length} 张`;
+  $('remix-history-count').textContent = t('remixHistoryCount', remixHistory.length);
   const frag = document.createDocumentFragment();
   remixHistory.forEach((entry) => {
     const btn = el('button', `remix-thumb-btn${currentRemixResult?.id === entry.id ? ' active' : ''}`);
@@ -1811,7 +1954,7 @@ async function submitAiRemix() {
   const prompt = $('remix-prompt').value.trim();
   if (!prompt) {
     $('remix-prompt').focus();
-    toast('先写一句改梗指令，或点一个快捷灵感词');
+    toast(t('remixPromptEmptyToast'));
     return;
   }
   if (remixBusy) return;
@@ -1819,41 +1962,45 @@ async function submitAiRemix() {
   if (!authState.authenticated) {
     openAihesLogin({
       source: 'remix_submit',
-      title: '登录即可免费体验 2 次 AI 改梗',
-      subtitle: '首次登录自动赠送 2 点余额 · Google 一键登录或邮箱验证码',
+      title: t('authRemixModalTitle'),
+      subtitle: t('authRemixModalSubtitle'),
     });
     return;
   }
 
   if (authState.credits <= 0) {
-    openPricingDialog('当前余额为 0 点，充值点数包后可立即继续生成 AI 改梗与透明贴纸。');
+    openPricingDialog(t('pricingLowCreditsPrompt'));
     return;
   }
 
   const transparentSticker = $('remix-transparent').checked;
   remixBusy = true;
   $('remix-submit').disabled = true;
-  $('remix-submit-label').textContent = transparentSticker ? '✨ 正在生成透明底贴纸…' : '✨ 正在生成 AI 改梗…';
-  setRemixStatus('正在调用 Gemini Nano Banana 3 生成中，请稍候…');
+  $('remix-submit-label').textContent = transparentSticker
+    ? t('remixSubmitLoadingSticker')
+    : t('remixSubmitLoadingNormal');
+  setRemixStatus(t('remixStatusCalling'));
   $('remix-empty-stage').hidden = true;
   $('remix-result-img').hidden = true;
   $('remix-result-actions').hidden = true;
   $('remix-caption-note').hidden = true;
   $('remix-loading-title').textContent = transparentSticker
-    ? 'Nano Banana 3 正在制作 Alpha 透明底贴纸…'
-    : 'Nano Banana 3 正在疯狂改梗中…';
+    ? t('remixLoadingSticker')
+    : t('remixLoadingNormal');
   $('remix-loading-stage').hidden = false;
   $('remix-preview-box').classList.toggle('checkerboard', transparentSticker);
 
   trackEvent('ai_remix_submit', {
     transparentSticker,
     hasRef: Boolean(remixRef),
+    lang: currentLang,
   });
 
   try {
     const payload = {
       prompt,
       transparentSticker,
+      lang: currentLang,
     };
     if (remixRef?.imageBase64) payload.imageBase64 = remixRef.imageBase64;
     else if (remixRef?.imageUrl) payload.imageUrl = remixRef.imageUrl;
@@ -1885,8 +2032,8 @@ async function submitAiRemix() {
         $('remix-result-img').hidden = false;
         $('remix-result-actions').hidden = false;
       }
-      setRemixStatus('点数不足，请先充值点数包后继续生成。', 'error');
-      openPricingDialog('当前余额不足 1 点，充值后可立即继续使用 AI 改梗与透明贴纸。');
+      setRemixStatus(t('remixStatusLowCredits'), 'error');
+      openPricingDialog(t('pricingNeedMorePrompt'));
       return;
     }
 
@@ -1897,9 +2044,7 @@ async function submitAiRemix() {
       }
       const msg =
         data?.message ||
-        (data?.refunded
-          ? 'AI 图像服务暂时不可用，已自动退还 1 点（未扣费），请稍后再试。'
-          : '生成失败，请稍后重试。');
+        (data?.refunded ? t('remixStatusRefundFallback') : t('remixStatusFailFallback'));
       setRemixStatus(msg, 'error');
       $('remix-loading-stage').hidden = true;
       if (currentRemixResult) {
@@ -1909,7 +2054,7 @@ async function submitAiRemix() {
         $('remix-empty-stage').hidden = false;
       }
       trackEvent('ai_remix_error', { error: data?.error || res.status, refunded: Boolean(data?.refunded) });
-      toast(data?.refunded ? '生成失败，已自动退还 1 点 🛡️' : msg);
+      toast(data?.refunded ? t('remixRefundToast') : msg);
       return;
     }
 
@@ -1928,9 +2073,9 @@ async function submitAiRemix() {
     };
     remixHistory = [entry, ...remixHistory].slice(0, 12);
     renderRemixResult(entry);
-    setRemixStatus(`生成完成！本次消耗 1 点，当前剩余 ⚡ ${authState.credits} 点。`);
+    setRemixStatus(t('remixStatusDone', authState.credits));
     trackEvent('ai_remix_success', { transparentSticker: entry.transparentSticker, creditsLeft: authState.credits });
-    toast('AI 改梗已生成 ✨');
+    toast(t('remixSuccessToast'));
   } catch (err) {
     $('remix-loading-stage').hidden = true;
     if (currentRemixResult) {
@@ -1939,7 +2084,7 @@ async function submitAiRemix() {
     } else {
       $('remix-empty-stage').hidden = false;
     }
-    const msg = err.name === 'TimeoutError' ? '请求超时，请稍后刷新查看余额并重试。' : err.message || '网络请求异常';
+    const msg = err.name === 'TimeoutError' ? t('remixStatusTimeout') : formatErr(err) || t('remixStatusNetErr');
     setRemixStatus(msg, 'error');
     fetchBillingMe();
   } finally {
@@ -1970,12 +2115,12 @@ $('remix-continue-btn').onclick = () => {
   remixRef = {
     imageBase64: currentRemixResult.imageDataUrl,
     previewUrl: currentRemixResult.imageDataUrl,
-    title: currentRemixResult.prompt.slice(0, 24) || '上一次 AI 改梗结果',
-    source: 'AI 改梗二次创作',
+    title: currentRemixResult.prompt.slice(0, 24) || (currentLang === 'en' ? 'Previous AI Remix' : '上一次 AI 改梗结果'),
+    source: currentLang === 'en' ? 'AI Remix Chain' : 'AI 改梗二次创作',
   };
   renderRemixRef();
   $('remix-prompt').focus();
-  toast('已将当前结果设为参考图，继续改梗 ✨');
+  toast(t('remixContinueToast'));
 };
 
 $('remix-fav-btn').onclick = () => {
@@ -1985,11 +2130,105 @@ $('remix-fav-btn').onclick = () => {
   updateRemixFavButton();
 };
 
+// ==================== LANGUAGE APPLICATION & SWITCHER ====================
+function applyLanguage(nextLang, { reloadDynamic = false } = {}) {
+  currentLang = nextLang === 'zh' ? 'zh' : 'en';
+  persistLang(currentLang);
+
+  document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
+  document.title = t('pageTitle');
+  const descMeta = $('meta-description');
+  if (descMeta) descMeta.setAttribute('content', t('pageDesc'));
+
+  document.querySelectorAll('[data-i18n]').forEach((node) => {
+    const key = node.dataset.i18n;
+    const val = t(key);
+    if (typeof val === 'string') node.textContent = val;
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((node) => {
+    const key = node.dataset.i18nHtml;
+    const val = t(key);
+    if (typeof val === 'string') node.innerHTML = val;
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((node) => {
+    const key = node.dataset.i18nPlaceholder;
+    const val = t(key);
+    if (typeof val === 'string') node.setAttribute('placeholder', val);
+  });
+  document.querySelectorAll('[data-i18n-aria]').forEach((node) => {
+    const key = node.dataset.i18nAria;
+    const val = t(key);
+    if (typeof val === 'string') node.setAttribute('aria-label', val);
+  });
+  document.querySelectorAll('[data-i18n-title]').forEach((node) => {
+    const key = node.dataset.i18nTitle;
+    const val = t(key);
+    if (typeof val === 'string') node.setAttribute('title', val);
+  });
+  document.querySelectorAll('[data-i18n-alt]').forEach((node) => {
+    const key = node.dataset.i18nAlt;
+    const val = t(key);
+    if (typeof val === 'string') node.setAttribute('alt', val);
+  });
+
+  if (lastCatalogCount) {
+    $('archive-size').textContent = t('archiveSizeFmt', lastCatalogCount.toLocaleString());
+  }
+  $('download').setAttribute('download', t('editorDownloadName'));
+
+  if (!aiBusy) {
+    $('generate-label').textContent = aiHasGenerated
+      ? t('captionGenerateAgainBtn')
+      : aiMode === 'literal'
+        ? t('captionGenerateLiteralBtn')
+        : t('captionGenerateBtn');
+  }
+
+  renderHotChips();
+  renderRemixChips();
+  renderCaptionMiniPrompts();
+  renderToneOptions();
+  renderAuthUI();
+  updateRemixSubmitLabel();
+  renderRemixRef();
+  if (currentRemixResult) {
+    $('remix-result-title').textContent = currentRemixResult.transparentSticker
+      ? t('remixResultTitleSticker')
+      : t('remixResultTitleNormal');
+    $('remix-result-subtitle').textContent = t('remixResultPromptPrefix', currentRemixResult.prompt.slice(0, 60));
+    updateRemixFavButton();
+  }
+  renderRemixHistory();
+  initEmojiKitchen();
+  refreshFavButtons();
+
+  if (aiUsingSamples) {
+    aiItems = buildSampleMemes(currentLang);
+    renderAiGrid();
+  }
+  if (activeView === 'saved') {
+    renderSavedView();
+  }
+  if (currentEditor) {
+    updateEditorSource();
+  }
+
+  if (reloadDynamic) {
+    if (!$('search-results-section').hidden && searchQuery) {
+      search(false);
+    }
+    loadTrending(trendingSeed);
+  }
+}
+
+$('lang-toggle').onclick = () => {
+  const next = currentLang === 'en' ? 'zh' : 'en';
+  trackEvent('lang_switch', { to: next });
+  applyLanguage(next, { reloadDynamic: true });
+};
+
 // ==================== BOOT ====================
+applyLanguage(currentLang, { reloadDynamic: false });
 updateSavedCount();
-renderAiGrid();
-initEmojiKitchen();
 loadTrending(trendingSeed);
-renderAuthUI();
-updateRemixSubmitLabel();
 fetchBillingMe().then(() => handleCheckoutReturn());

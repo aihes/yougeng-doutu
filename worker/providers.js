@@ -182,6 +182,27 @@ export async function fetchMemegenTemplates(ctx) {
   return FALLBACK_MEMEGEN;
 }
 
+export async function fetchMemegenTrending(ctx) {
+  const templates = await fetchMemegenTemplates(ctx);
+  const items = [];
+  for (const t of templates) {
+    const proxyUrl = toProxyUrl(t.blank);
+    if (!proxyUrl) continue;
+    items.push({
+      id: `memegen-${t.id}`,
+      title: t.name,
+      url: proxyUrl,
+      sourceName: 'Memegen',
+      sourceType: 'global',
+      provider: 'memegen',
+      animated: /\.gif$/i.test(t.blank),
+      originUrl: t.source || 'https://memegen.link',
+      source: t.source || 'https://memegen.link',
+    });
+  }
+  return items;
+}
+
 export async function searchMemegen(rawQuery, expanded = { zh: [], en: [] }, ctx) {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return [];
@@ -367,10 +388,11 @@ function normalizeKlipyRows(rows, fallbackTitle, mediaKind = 'gif') {
     .filter(Boolean);
 }
 
-export async function searchKlipy(env, q, ctx) {
+export async function searchKlipy(env, q, ctx, lang = 'zh') {
   const apiKey = env?.KLIPY_API_KEY;
   const query = typeof q === 'string' ? q.trim() : '';
   if (!apiKey || !query) return [];
+  const isEn = lang === 'en';
 
   const norm = query.toLowerCase();
   try {
@@ -431,7 +453,13 @@ export async function searchKlipy(env, q, ctx) {
           id: `klipy-${entry.mediaKind || 'gif'}-${entry.id}`,
           title: entry.title,
           url: toProxyUrl(entry.rawUrl),
-          sourceName: isSticker ? 'KLIPY 贴纸' : 'KLIPY 动图',
+          sourceName: isEn
+            ? isSticker
+              ? 'KLIPY Sticker'
+              : 'KLIPY GIF'
+            : isSticker
+              ? 'KLIPY 贴纸'
+              : 'KLIPY 动图',
           sourceType: 'klipy',
           provider: 'klipy',
           mediaKind: entry.mediaKind || 'gif',
@@ -446,9 +474,10 @@ export async function searchKlipy(env, q, ctx) {
   }
 }
 
-export async function fetchKlipyTrending(env, ctx) {
+export async function fetchKlipyTrending(env, ctx, lang = 'zh') {
   const apiKey = env?.KLIPY_API_KEY;
   if (!apiKey) return [];
+  const isEn = lang === 'en';
 
   try {
     const list = await cachedJsonFetch(
@@ -469,7 +498,7 @@ export async function fetchKlipyTrending(env, ctx) {
         id: `klipy-trend-${entry.id}`,
         title: entry.title,
         url: toProxyUrl(entry.rawUrl),
-        sourceName: 'KLIPY 热榜',
+        sourceName: isEn ? 'KLIPY Trending' : 'KLIPY 热榜',
         sourceType: 'klipy',
         provider: 'klipy',
         mediaKind: 'gif',
@@ -483,7 +512,8 @@ export async function fetchKlipyTrending(env, ctx) {
   }
 }
 
-export async function fetchMemeApiTrending(ctx) {
+export async function fetchMemeApiTrending(ctx, lang = 'zh') {
+  const isEn = lang === 'en';
   try {
     const list = await cachedJsonFetch(
       'https://cache.yougeng.internal/v4/meme-api-trending',
@@ -546,7 +576,7 @@ export async function fetchMemeApiTrending(ctx) {
         id: `reddit-${entry.id}`,
         title: entry.title,
         url: toProxyUrl(entry.rawUrl),
-        sourceName: entry.subreddit ? `r/${entry.subreddit}` : 'Reddit 热梗',
+        sourceName: entry.subreddit ? `r/${entry.subreddit}` : isEn ? 'Reddit Memes' : 'Reddit 热梗',
         sourceType: 'global',
         provider: 'meme-api',
         animated: /\.gif$/i.test(entry.rawUrl),

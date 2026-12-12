@@ -605,10 +605,116 @@ test('draw errors are explicit and successful response is an image', async () =>
   assert.equal((await worker.fetch(postRequest('/api/draw', { text: '猫猫' }), env)).status, 503);
 });
 
-test('frontend/index.html wires stats.aihes.dev tracker for meme.aihes.dev', () => {
+test('frontend/index.html wires stats.aihes.dev tracker, OG/Twitter cards, #lang-toggle, and 100% English first-paint HTML', () => {
   const html = fs.readFileSync(path.join(__dirname, '../frontend/index.html'), 'utf8');
+  assert.ok(html.includes('<html lang="en"'));
   assert.ok(html.includes('https://stats.aihes.dev/t.js'));
   assert.ok(html.includes('data-site="meme.aihes.dev"'));
+  assert.ok(html.includes('id="lang-toggle"'));
+  assert.ok(html.includes('property="og:image" content="https://img.aihes.dev/og/2026/12/ce0896b7a4dbb534.png"'));
+  assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+  assert.ok(html.includes('name="twitter:image" content="https://img.aihes.dev/og/2026/12/ce0896b7a4dbb534.png"'));
+  // Raw first-paint HTML must have zero Chinese characters except the single 中文 toggle button text
+  const htmlWithoutToggle = html.replace(/>中文<\/button>/, '>TOGGLE</button>');
+  const cjkMatches = htmlWithoutToggle.match(/[\u4e00-\u9fff]+/g) || [];
+  assert.deepEqual(cjkMatches, [], `Found unexpected Chinese in first-paint index.html: ${cjkMatches.join(', ')}`);
   const headers = fs.readFileSync(path.join(__dirname, '../frontend/public/_headers'), 'utf8');
   assert.ok(headers.includes('https://stats.aihes.dev'));
+});
+
+test('/api/trending?lang=en prioritizes KLIPY GIFs, justmeme.wtf, Memegen, and Reddit before CN archive with English labels', async () => {
+  await withMockFetch(async (url) => {
+    const u = String(url);
+    if (u.includes('api.klipy.com') && u.includes('/gifs/trending')) {
+      return Response.json({
+        data: {
+          data: [
+            {
+              id: 'en-k1',
+              slug: 'monday-cat',
+              title: 'Monday Cat',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/en/k1.gif' } } },
+            },
+            {
+              id: 'en-k2',
+              slug: 'this-is-fine',
+              title: 'This Is Fine GIF',
+              file: { sm: { gif: { url: 'https://static.klipy.com/ii/en/k2.gif' } } },
+            },
+          ],
+        },
+      });
+    }
+    if (u.startsWith('https://meme-api.com/gimme/12')) {
+      return Response.json({
+        memes: [
+          {
+            postLink: 'https://redd.it/en1',
+            subreddit: 'memes',
+            title: 'Monday Mood',
+            url: 'https://i.redd.it/en1234.jpg',
+            nsfw: false,
+            spoiler: false,
+          },
+        ],
+      });
+    }
+    if (u.startsWith('https://i.redd.it/')) {
+      return new Response(null, { status: 200, headers: { 'Content-Type': 'image/jpeg', 'Content-Length': '90000' } });
+    }
+    if (u.startsWith('https://justmeme.wtf/api/v1/templates/search')) {
+      return Response.json({
+        success: true,
+        templates: [
+          { id: 'jm-en-1', name: 'Surprised Cat', url: 'https://i.imgflip.com/4/en1.jpg' },
+          { id: 'jm-en-2', name: 'Office Stress', url: 'https://i.imgflip.com/4/en2.jpg' },
+        ],
+      });
+    }
+    if (u.startsWith('https://api.memegen.link/templates')) {
+      return Response.json([
+        { id: 'fine', name: 'This is Fine', blank: 'https://api.memegen.link/images/fine.png', keywords: ['fire'] },
+        { id: 'doge', name: 'Doge', blank: 'https://api.memegen.link/images/doge.png', keywords: ['dog'] },
+        { id: 'fry', name: 'Futurama Fry', blank: 'https://api.memegen.link/images/fry.png', keywords: ['thinking'] },
+        { id: 'drake', name: 'Drakeposting', blank: 'https://api.memegen.link/images/drake.png', keywords: ['choice'] },
+        { id: 'buzz', name: 'X Everywhere', blank: 'https://api.memegen.link/images/buzz.png', keywords: ['everywhere'] },
+        { id: 'success', name: 'Success Kid', blank: 'https://api.memegen.link/images/success.png', keywords: ['win'] },
+        { id: 'harold', name: 'Hide the Pain Harold', blank: 'https://api.memegen.link/images/harold.jpg', keywords: ['pain'] },
+        { id: 'stonks', name: 'Stonks', blank: 'https://api.memegen.link/images/stonks.png', keywords: ['money'] },
+      ]);
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  }, async () => {
+    const res = await (
+      await worker.fetch(new Request('https://example.test/api/trending?seed=1&lang=en'), { KLIPY_API_KEY: 'test-klipy' })
+    ).json();
+    assert.equal(res.lang, 'en');
+    assert(res.items.length >= 12);
+    // First items must be KLIPY GIFs, followed by global templates / Reddit, with zero CN items when global >= 12
+    assert.equal(res.items[0].sourceType, 'klipy');
+    assert.equal(res.items[0].sourceName, 'KLIPY Trending');
+    assert(res.items.some((x) => x.provider === 'justmeme'));
+    assert(res.items.some((x) => x.provider === 'memegen'));
+    assert(res.items.some((x) => x.provider === 'meme-api'));
+    assert.equal(res.sources.cn, 0);
+    assert(res.items.every((x) => !/[\u4e00-\u9fff]/.test(x.sourceName)));
+  });
+});
+
+test('/api/generate supports English captions & fallback when lang=en', async () => {
+  const env = {
+    TEXT_LIMIT: limiter,
+    AI: {
+      run: async () => {
+        throw new Error('busy');
+      },
+    },
+  };
+  const res = await (
+    await worker.fetch(postRequest('/api/generate', { text: 'Monday morning meeting', lang: 'en' }), env)
+  ).json();
+  assert.equal(res.source, 'Local Captions');
+  assert.equal(res.items.length, 6);
+  assert(res.items.every((x) => !/[\u4e00-\u9fff]/.test(x.text)));
+  assert(res.notice && !/[\u4e00-\u9fff]/.test(res.notice));
 });

@@ -4,7 +4,7 @@
 export const SYNONYM_GROUPS = [
   {
     id: 'huabing',
-    triggers: ['画饼', '大饼', '饼', '老板画饼', '空头支票', '画大饼'],
+    triggers: ['画饼', '大饼', '饼', '老板画饼', '空头支票', '画大饼', 'boss promises', 'boss'],
     zh: ['老板', '画饼', '假笑', '打工', '翻白眼', '不信', '真香', '呵呵', '王境泽', '商业头盔'],
     en: ['boss', 'lie', 'skeptical', 'fake smile', 'clown'],
   },
@@ -16,9 +16,9 @@ export const SYNONYM_GROUPS = [
   },
   {
     id: 'jiaban',
-    triggers: ['加班', '通宵', '改需求', '需求', '开会', '周一', '早八', '不想干活', '不想上班', '干活'],
+    triggers: ['加班', '通宵', '改需求', '需求', '开会', '周一', '早八', '不想干活', '不想上班', '干活', 'monday mood', 'monday'],
     zh: ['加班', '上班', '打工', '不想', '累', '困', '咸鱼', '躺', '程序员', '哭'],
-    en: ['overtime', 'tired', 'work', 'monday', 'exhausted'],
+    en: ['monday', 'overtime', 'tired', 'work', 'exhausted'],
   },
   {
     id: 'moyu',
@@ -34,9 +34,9 @@ export const SYNONYM_GROUPS = [
   },
   {
     id: 'fafeng',
-    triggers: ['发疯', '疯了', '精神状态', '创飞', '崩溃', '抓狂', '破大防', '要疯'],
+    triggers: ['发疯', '疯了', '精神状态', '创飞', '崩溃', '抓狂', '破大防', '要疯', 'this is fine', 'brain fried'],
     zh: ['疯', '沙雕', '慌', '哭', '生气', '炸', '救命', '暴走', '滑稽'],
-    en: ['crazy', 'screaming', 'panik', 'chaos', 'fine'],
+    en: ['this is fine', 'brain', 'crazy', 'panik', 'chaos'],
   },
   {
     id: 'bailan',
@@ -70,9 +70,9 @@ export const SYNONYM_GROUPS = [
   },
   {
     id: 'wuyu',
-    triggers: ['无语', '无语住了', '沉默', '栓q', '服了', '汗颜', '一言难尽', '呵呵', '就这'],
+    triggers: ['无语', '无语住了', '沉默', '栓q', '服了', '汗颜', '一言难尽', '呵呵', '就这', 'no comment'],
     zh: ['无语', '白眼', '翻白眼', '假笑', '聊不来', '嫌弃', '呵', '滑稽', '干嘛', '一时语塞'],
-    en: ['speechless', 'bruh', 'awkward', 'facepalm', 'stare'],
+    en: ['speechless', 'no comment', 'bruh', 'awkward', 'facepalm'],
   },
   {
     id: 'xianqi',
@@ -262,15 +262,15 @@ export const SYNONYM_GROUPS = [
   },
   {
     id: 'programmer',
-    triggers: ['程序员', '写代码', '代码', 'bug', '报错', '上线', '发版', '删库', '测试', '提测', 'python', 'linux'],
+    triggers: ['程序员', '写代码', '代码', 'bug', '报错', '上线', '发版', '删库', '测试', '提测', 'python', 'linux', 'ship it', 'cat typing'],
     zh: ['程序员', 'GNU Linux', 'Python 中文', 'V2 日常', '加班', '烧', '慌', '哭'],
-    en: ['coding', 'programmer', 'bug', 'computer', 'error'],
+    en: ['coding', 'ship it', 'cat typing', 'programmer', 'computer'],
   },
   {
     id: 'money',
-    triggers: ['钱', '发财', '暴富', '没钱', '吃土', '花钱', '买买买', '富婆', '打钱'],
+    triggers: ['钱', '发财', '暴富', '没钱', '吃土', '花钱', '买买买', '富婆', '打钱', 'take my money'],
     zh: ['钱', '穷', '富', '发财', '哭', '打工'],
-    en: ['money', 'stonks', 'rich', 'broke', 'shut up and take my money'],
+    en: ['take my money', 'money', 'stonks', 'rich', 'shut up and take my money'],
   },
   {
     id: 'thinking',

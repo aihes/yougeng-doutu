@@ -1,7 +1,7 @@
 const imageCache=new Map();
 export function loadImage(url){
   if(imageCache.has(url))return imageCache.get(url);
-  const promise=new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>{imageCache.delete(url);reject(new Error('图片没加载出来，请稍后重试'));};img.src=url;});
+  const promise=new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>{imageCache.delete(url);reject(new Error('IMAGE_LOAD_FAILED'));};img.src=url;});
   imageCache.set(url,promise);return promise;
 }
 function path(ctx,points,fill,stroke='#252720',width=7){ctx.beginPath();points(ctx);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke();}}
@@ -91,5 +91,5 @@ export async function renderMeme(canvas,item,options={}){
   ctx.restore();return canvas;
 }
 
-export function blobFromCanvas(canvas){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('图片导出失败')),'image/png'));}
-export async function downloadCanvas(canvas,name='有梗斗图'){const blob=await blobFromCanvas(canvas);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`${name}.png`;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+export function blobFromCanvas(canvas){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('IMAGE_EXPORT_FAILED')),'image/png'));}
+export async function downloadCanvas(canvas,name='yougeng-meme'){const blob=await blobFromCanvas(canvas);const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=`${name}.png`;a.hidden=true;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
